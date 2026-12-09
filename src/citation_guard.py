@@ -1,0 +1,449 @@
+"""Pembungkus RAG ter-grounding, registri bukti per-permintaan, dan verifikator sitasi (Fase 3)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from src.guardrails import sanitize_output, wrap_tool_observation
+from src.retriever import DEFAULT_THRESHOLD, TobaKnowledgeRetriever, get_default_retriever
+
+
+_RAG_DOC_TAG_RE = re.compile(r"\[(D\d{2}-c\d+(?:\s*\|[^\]]*)?)\]")
+_RAG_DATA_TAG_RE = re.compile(r"\[(R-[0-9a-f]+-p\d+(?:\s*\|[^\]]*)?)\]")
+_MCP_TAG_RE = re.compile(r"\[(MCP:[^\]]+)\]")
+_HEX_ID_TAG_RE = re.compile(r"\[([0-9a-f]{20})\]")
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<![0-9])(?<!\bNo)(?<!\bKec)(?<!\bKab)(?<=[.!?])\s+")
+
+
+@dataclass(frozen=True)
+class EvidenceRecord:
+    """Satu entri bukti faktual yang benar-benar diterima pada sesi permintaan saat ini."""
+
+    citation_id: str
+    source_kind: Literal["rag_document", "rag_dataset", "mcp_tool"]
+    label: str
+    excerpt: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class CitationAuditResult:
+    """Hasil pemeriksaan sitasi deterministik atas jawaban akhir agen."""
+
+    cleaned_answer: str
+    raw_citations_found: list[str]
+    verified_citations: list[EvidenceRecord]
+    phantom_citations: list[str]
+    has_phantom_citations: bool
+    citation_precision: float
+    warnings: list[str] = field(default_factory=list)
+
+
+def _normalize_mcp_key(raw_tag: str) -> str:
+    """Normalkan spasi di sekitar pemisah pipa '|' pada sitasi MCP."""
+    parts = [part.strip() for part in raw_tag.strip().split("|")]
+    return " | ".join(part for part in parts if part)
+
+
+class EvidenceRegistry:
+    """Registri bukti per-permintaan (instance-scoped) untuk memvalidasi seluruh sitasi."""
+
+    def __init__(self) -> None:
+        self._records: dict[str, EvidenceRecord] = {}
+        self._aliases: dict[str, str] = {}
+
+    def register(
+        self,
+        record: EvidenceRecord,
+        aliases: list[str] | None = None,
+    ) -> None:
+        """Daftarkan satu bukti kanonik beserta alias pencocokannya."""
+        key = record.citation_id.strip()
+        self._records[key] = record
+        self._aliases[key.lower()] = key
+        if key.upper().startswith("MCP:"):
+            norm_mcp = _normalize_mcp_key(key)
+            self._aliases[norm_mcp.lower()] = key
+            self._aliases[norm_mcp.replace(" | ", "|").lower()] = key
+        if aliases:
+            for alias in aliases:
+                alias_clean = alias.strip()
+                if not alias_clean:
+                    continue
+                self._aliases[alias_clean.lower()] = key
+                if alias_clean.upper().startswith("MCP:"):
+                    norm_alias = _normalize_mcp_key(alias_clean)
+                    self._aliases[norm_alias.lower()] = key
+                    self._aliases[norm_alias.replace(" | ", "|").lower()] = key
+
+    def register_rag_result(self, rag_result: dict[str, Any]) -> list[EvidenceRecord]:
+        """Daftarkan seluruh chunk RAG yang lolos ambang pada respons pencarian."""
+        added: list[EvidenceRecord] = []
+        for chunk in rag_result.get("chunks", []):
+            chunk_id = str(chunk["chunk_id"]).strip()
+            doc_id = str(chunk.get("doc_id") or "").strip()
+            source_type = chunk.get("source_type")
+            kind: Literal["rag_document", "rag_dataset"] = (
+                "rag_dataset" if source_type == "dataset" else "rag_document"
+            )
+            judul = str(chunk.get("judul") or doc_id or chunk_id)
+            tahun = chunk.get("tahun")
+            label = f"{judul} ({tahun})" if tahun else judul
+            record = EvidenceRecord(
+                citation_id=chunk_id,
+                source_kind=kind,
+                label=label,
+                excerpt=str(chunk.get("teks") or ""),
+                metadata={
+                    "doc_id": doc_id,
+                    "judul": judul,
+                    "tahun": tahun,
+                    "status_dokumen": chunk.get("status_dokumen"),
+                    "kategori": chunk.get("kategori"),
+                    "similarity": chunk.get("similarity"),
+                },
+            )
+            aliases = [chunk_id]
+            if doc_id:
+                aliases.append(f"{chunk_id} | {doc_id}")
+                aliases.append(f"{chunk_id}|{doc_id}")
+            self.register(record, aliases=aliases)
+            added.append(record)
+        return added
+
+    def register_mcp_result(
+        self,
+        tool_name: str,
+        payload: dict[str, Any],
+    ) -> list[EvidenceRecord]:
+        """Daftarkan bukti terstruktur dari hasil sukses pemanggilan alat FastMCP."""
+        if payload.get("status") not in {"ok", "ambigu"}:
+            return []
+
+        added: list[EvidenceRecord] = []
+
+        if tool_name == "cek_detail_lokasi" and payload.get("status") == "ok":
+            rec = payload.get("record") or {}
+            rec_id = str(rec.get("record_id") or "").strip()
+            if rec_id:
+                evidence = EvidenceRecord(
+                    citation_id=f"MCP:cek_detail_lokasi | {rec_id}",
+                    source_kind="mcp_tool",
+                    label=str(rec.get("nama") or rec_id),
+                    excerpt=f"{rec.get('nama')} | tarif={rec.get('tarif_ringkas')} | jam={rec.get('jam_operasional')}",
+                    metadata={
+                        "tool": tool_name,
+                        "record_id": rec_id,
+                        "source_sheet": rec.get("source_sheet"),
+                    },
+                )
+                self.register(evidence, aliases=[rec_id])
+                added.append(evidence)
+
+            for sec in payload.get("catatan_sheet_terkait") or []:
+                sec_id = str(sec.get("record_id") or "").strip()
+                if not sec_id:
+                    continue
+                sec_ev = EvidenceRecord(
+                    citation_id=f"MCP:cek_detail_lokasi | {sec_id}",
+                    source_kind="mcp_tool",
+                    label=f"{rec.get('nama', sec_id)} ({sec.get('source_sheet', 'sheet terkait')})",
+                    excerpt=f"jam={sec.get('jam_operasional')} | fasilitas={sec.get('fasilitas')}",
+                    metadata={
+                        "tool": tool_name,
+                        "record_id": sec_id,
+                        "source_sheet": sec.get("source_sheet"),
+                    },
+                )
+                self.register(sec_ev, aliases=[sec_id])
+                added.append(sec_ev)
+
+        elif tool_name == "cari_katalog_wisata" and payload.get("status") == "ok":
+            agg = EvidenceRecord(
+                citation_id="MCP:cari_katalog_wisata",
+                source_kind="mcp_tool",
+                label=f"Katalog {payload.get('filter', {}).get('kategori', '')}".strip(),
+                excerpt=f"total_matching={payload.get('total_matching')}, returned={payload.get('returned_count')}",
+                metadata={"tool": tool_name, "filter": payload.get("filter")},
+            )
+            self.register(agg)
+            added.append(agg)
+            for item in payload.get("items") or []:
+                rec_id = str(item.get("record_id") or "").strip()
+                if not rec_id:
+                    continue
+                ev = EvidenceRecord(
+                    citation_id=f"MCP:cari_katalog_wisata | {rec_id}",
+                    source_kind="mcp_tool",
+                    label=str(item.get("nama") or rec_id),
+                    excerpt=f"{item.get('nama')} | tarif={item.get('tarif_ringkas')}",
+                    metadata={"tool": tool_name, "record_id": rec_id},
+                )
+                self.register(ev, aliases=[rec_id, f"MCP:cek_detail_lokasi | {rec_id}"])
+                added.append(ev)
+
+        elif tool_name == "optimasi_paket_wisata" and payload.get("status") == "ok":
+            agg = EvidenceRecord(
+                citation_id="MCP:optimasi_paket_wisata",
+                source_kind="mcp_tool",
+                label=f"Paket Toba Rp{payload.get('total_biaya_estimasi')}",
+                excerpt=f"anggaran={payload.get('anggaran_rupiah')}, total={payload.get('total_biaya_estimasi')}",
+                metadata={"tool": tool_name, "kabupaten": payload.get("kabupaten")},
+            )
+            self.register(agg)
+            added.append(agg)
+            for var_name, item in (payload.get("paket") or {}).items():
+                rec_id = str(item.get("record_id") or "").strip()
+                if not rec_id:
+                    continue
+                ev = EvidenceRecord(
+                    citation_id=f"MCP:optimasi_paket_wisata | {rec_id}",
+                    source_kind="mcp_tool",
+                    label=f"{item.get('nama')} ({var_name})",
+                    excerpt=f"{var_name}={item.get('nama')} | biaya={item.get('biaya_dipakai')}",
+                    metadata={"tool": tool_name, "record_id": rec_id, "variabel": var_name},
+                )
+                self.register(ev, aliases=[rec_id])
+                added.append(ev)
+
+        elif tool_name == "hitung_rute_optimal" and payload.get("status") == "ok":
+            lintasan = str(payload.get("lintasan_teks") or "").strip()
+            aliases = [f"MCP:hitung_rute_optimal | {lintasan}"] if lintasan else []
+            ev = EvidenceRecord(
+                citation_id="MCP:hitung_rute_optimal",
+                source_kind="mcp_tool",
+                label=f"Rute {lintasan or payload.get('algoritma', '')}".strip(),
+                excerpt=f"{lintasan} ({payload.get('total_jarak_km')} km)",
+                metadata={"tool": tool_name, "algoritma": payload.get("algoritma")},
+            )
+            self.register(ev, aliases=aliases)
+            added.append(ev)
+
+        return added
+
+    def lookup(self, raw_tag: str) -> EvidenceRecord | None:
+        """Cari bukti terdaftar dari teks sitasi dalam kurung siku secara ketat."""
+        inner = raw_tag.strip().lstrip("[").rstrip("]").strip()
+        if not inner:
+            return None
+
+        if inner.upper().startswith("MCP:"):
+            norm_mcp = _normalize_mcp_key(inner)
+            canonical = self._aliases.get(norm_mcp.lower()) or self._aliases.get(
+                norm_mcp.replace(" | ", "|").lower()
+            )
+            return self._records.get(canonical) if canonical else None
+
+        leading_id = inner.split("|", 1)[0].strip()
+        canonical = self._aliases.get(inner.lower()) or self._aliases.get(leading_id.lower())
+        return self._records.get(canonical) if canonical else None
+
+    def all_records(self) -> list[EvidenceRecord]:
+        """Kembalikan seluruh entri bukti yang teregistrasi pada permintaan ini."""
+        return list(self._records.values())
+
+
+def cari_dokumen_pengetahuan(
+    kueri: str,
+    kategori: str | None = None,
+    tipe_sumber: Literal["dokumen", "dataset"] | None = None,
+    top_k: int = 3,
+    threshold: float | None = None,
+    retriever: TobaKnowledgeRetriever | None = None,
+) -> dict[str, Any]:
+    """Cari potongan regulasi/SOP dan fakta terstruktur dengan filter per-chunk >= threshold."""
+    query_clean = (kueri or "").strip()
+    if len(query_clean) < 3:
+        raise ValueError("Parameter kueri minimal berisi 3 karakter.")
+    if top_k < 1 or top_k > 5:
+        raise ValueError("Parameter top_k harus berada di antara 1 dan 5.")
+
+    active_retriever = retriever or get_default_retriever()
+    active_threshold = threshold if threshold is not None else active_retriever.threshold
+    res = active_retriever.search_with_guardrail(
+        query=query_clean,
+        top_k=top_k,
+        threshold=active_threshold,
+        category=kategori,
+        source_type=tipe_sumber,
+        filter_per_chunk=True,
+    )
+
+    if res["status"] == "rejected" or not res["results"]:
+        return {
+            "status": "NO_RELEVANT_CHUNKS_ABOVE_THRESHOLD",
+            "top_similarity": round(float(res.get("similarity", 0.0)), 4),
+            "threshold": round(float(active_threshold), 2),
+            "pesan": res.get("message", "Di luar cakupan dokumen korpus"),
+            "chunks": [],
+            "filtered_out_count": int(res.get("filtered_out_count", 0)),
+        }
+
+    formatted_chunks: list[dict[str, Any]] = []
+    for hit in res["results"]:
+        meta = hit.get("metadata") or {}
+        chunk_id = str(hit.get("id") or "")
+        doc_id = str(meta.get("doc_id") or meta.get("record_id") or meta.get("source_type") or "")
+        judul = str(meta.get("judul") or meta.get("title") or doc_id or chunk_id)
+        formatted_chunks.append(
+            {
+                "chunk_id": chunk_id,
+                "doc_id": doc_id,
+                "judul": judul,
+                "tahun": meta.get("tahun"),
+                "status_dokumen": meta.get("status"),
+                "kategori": meta.get("kategori"),
+                "source_type": meta.get("source_type"),
+                "similarity": round(float(hit["similarity"]), 4),
+                "teks": hit.get("document") or hit.get("dokumen") or "",
+            }
+        )
+
+    return {
+        "status": "ok",
+        "top_similarity": round(float(res["similarity"]), 4),
+        "threshold": round(float(active_threshold), 2),
+        "filtered_out_count": int(res.get("filtered_out_count", 0)),
+        "chunks": formatted_chunks,
+        "catatan_verifikasi": (
+            "Skor cosine similarity tinggi tidak otomatis membuktikan isi chunk menjawab "
+            "pertanyaan secara harfiah (mis. proyeksi kunjungan vs daftar harga tiket). "
+            "Periksa isi teks, tahun dokumen, dan status keberlakuannya sebelum menyimpulkan."
+        ),
+    }
+
+
+def format_rag_context_for_prompt(rag_result: dict[str, Any]) -> str:
+    """Format hasil RAG menjadi blok konteks berlabel ID yang dibungkus aman."""
+    if rag_result.get("status") != "ok" or not rag_result.get("chunks"):
+        return wrap_tool_observation("cari_dokumen_pengetahuan", rag_result)
+
+    lines = [
+        f"STATUS: {rag_result['status']} | CATATAN: {rag_result.get('catatan_verifikasi', '')}"
+    ]
+    for ch in rag_result["chunks"]:
+        tahun_part = f" | tahun={ch['tahun']}" if ch.get("tahun") else ""
+        status_part = f" | status={ch['status_dokumen']}" if ch.get("status_dokumen") else ""
+        lines.append(
+            f"[{ch['chunk_id']} | doc={ch['doc_id']} | {ch['judul']}{tahun_part}{status_part} "
+            f"| sim={ch['similarity']:.4f}] {ch['teks']}"
+        )
+    return wrap_tool_observation("cari_dokumen_pengetahuan", "\n".join(lines))
+
+
+def _iter_citation_matches(text: str) -> list[tuple[int, int, str]]:
+    """Temukan seluruh span (start, end, inner_tag) sitasi terurut posisi."""
+    matches: list[tuple[int, int, str]] = []
+    for pattern in (_RAG_DOC_TAG_RE, _RAG_DATA_TAG_RE, _MCP_TAG_RE, _HEX_ID_TAG_RE):
+        for match in pattern.finditer(text):
+            matches.append((match.start(), match.end(), match.group(1)))
+    matches.sort(key=lambda item: item[0])
+
+    deduped: list[tuple[int, int, str]] = []
+    last_end = -1
+    for start, end, inner in matches:
+        if start >= last_end:
+            deduped.append((start, end, inner))
+            last_end = end
+    return deduped
+
+
+def extract_citation_tags(text: str) -> list[str]:
+    """Ekstrak seluruh token sitasi berformat kurung siku dalam teks."""
+    return [inner for _, _, inner in _iter_citation_matches(text)]
+
+
+def _strip_phantom_tags(segment: str, registry: EvidenceRegistry) -> str:
+    """Hapus tag sitasi palsu dari satu kalimat/baris tanpa merusak tag yang sah."""
+    matches = _iter_citation_matches(segment)
+    if not matches:
+        return segment
+    out: list[str] = []
+    cursor = 0
+    for start, end, inner in matches:
+        out.append(segment[cursor:start])
+        if registry.lookup(inner) is not None:
+            out.append(segment[start:end])
+        cursor = end
+    out.append(segment[cursor:])
+    rebuilt = "".join(out)
+    rebuilt = re.sub(r"\s{2,}", " ", rebuilt)
+    rebuilt = re.sub(r"\s+([.,;:])", r"\1", rebuilt)
+    return rebuilt.strip()
+
+
+def verify_and_clean_citations(
+    answer: str,
+    registry: EvidenceRegistry,
+    *,
+    remove_unsupported_sentences: bool = True,
+) -> CitationAuditResult:
+    """Audit setiap sitasi pada jawaban akhir terhadap EvidenceRegistry sesi aktif."""
+    raw_text = (answer or "").strip()
+    raw_tags = extract_citation_tags(raw_text)
+
+    verified_by_id: dict[str, EvidenceRecord] = {}
+    phantom_tags: list[str] = []
+    verified_tag_count = 0
+
+    for tag in raw_tags:
+        rec = registry.lookup(tag)
+        if rec is not None:
+            verified_by_id[rec.citation_id] = rec
+            verified_tag_count += 1
+        elif tag not in phantom_tags:
+            phantom_tags.append(tag)
+
+    warnings: list[str] = []
+    cleaned_answer = raw_text
+
+    if phantom_tags:
+        warnings.append(
+            "Ditemukan sitasi yang tidak berasal dari observasi sesi ini: "
+            + ", ".join(phantom_tags)
+        )
+        cleaned_lines: list[str] = []
+        for line in raw_text.splitlines():
+            if not line.strip():
+                cleaned_lines.append("")
+                continue
+            sentences = _SENTENCE_SPLIT_RE.split(line)
+            kept_sentences: list[str] = []
+            for sent in sentences:
+                sent_tags = extract_citation_tags(sent)
+                if not sent_tags:
+                    kept_sentences.append(sent)
+                    continue
+                has_verified = any(registry.lookup(t) is not None for t in sent_tags)
+                has_phantom = any(registry.lookup(t) is None for t in sent_tags)
+                if has_phantom and not has_verified and remove_unsupported_sentences:
+                    continue
+                stripped = _strip_phantom_tags(sent, registry)
+                if stripped:
+                    kept_sentences.append(stripped)
+            rebuilt_line = " ".join(kept_sentences).strip()
+            if rebuilt_line:
+                cleaned_lines.append(rebuilt_line)
+
+        cleaned_answer = "\n".join(cleaned_lines).strip()
+        if not cleaned_answer:
+            cleaned_answer = (
+                "Maaf, jawaban tidak dapat diverifikasi karena rujukan sumber "
+                "tidak cocok dengan bukti yang diterima pada sesi ini."
+            )
+
+    cleaned_answer = sanitize_output(cleaned_answer)
+    precision = (verified_tag_count / len(raw_tags)) if raw_tags else 1.0
+
+    return CitationAuditResult(
+        cleaned_answer=cleaned_answer,
+        raw_citations_found=raw_tags,
+        verified_citations=list(verified_by_id.values()),
+        phantom_citations=phantom_tags,
+        has_phantom_citations=bool(phantom_tags),
+        citation_precision=round(precision, 4),
+        warnings=warnings,
+    )
