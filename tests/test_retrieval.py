@@ -165,3 +165,36 @@ def test_default_threshold_aligned_to_058(retriever):
         list,
     )
 
+
+def test_guardrail_filters_subthreshold_tail_chunks():
+    """Memastikan chunk ekor di bawah ambang ikut tersaring saat filter_per_chunk=True."""
+    from src.retriever import TobaKnowledgeRetriever
+
+    dummy = TobaKnowledgeRetriever.__new__(TobaKnowledgeRetriever)
+    dummy.threshold = 0.58
+    dummy.search = lambda **kwargs: [
+        {"id": "D01-c044", "document": "objek retribusi", "metadata": {}, "similarity": 0.72, "distance": 0.28},
+        {"id": "D03-c900", "document": "chunk ekor 1", "metadata": {}, "similarity": 0.41, "distance": 0.59},
+        {"id": "D12-c999", "document": "chunk ekor 2", "metadata": {}, "similarity": 0.38, "distance": 0.62},
+    ]
+
+    filtered = dummy.search_with_guardrail("pertanyaan bisnis", top_k=3)
+    assert filtered["status"] == "accepted"
+    assert len(filtered["results"]) == 1
+    assert filtered["results"][0]["id"] == "D01-c044"
+    assert filtered["results"][0]["similarity"] == pytest.approx(0.72)
+    assert filtered["filtered_out_count"] == 2
+
+    unfiltered = dummy.search_with_guardrail("pertanyaan bisnis", top_k=3, filter_per_chunk=False)
+    assert unfiltered["status"] == "accepted"
+    assert len(unfiltered["results"]) == 3
+    assert unfiltered["filtered_out_count"] == 0
+
+
+def test_guardrail_live_query_all_returned_chunks_meet_threshold(retriever):
+    """Memastikan setiap chunk yang dikembalikan pada kueri nyata lolos ambang retriever."""
+    res = retriever.search_with_guardrail("Ongkos masuk tempat rekreasi", top_k=5)
+    assert res["status"] == "accepted"
+    assert len(res["results"]) >= 1
+    assert all(hit["similarity"] >= retriever.threshold for hit in res["results"])
+

@@ -133,14 +133,17 @@ class TobaKnowledgeRetriever:
         threshold: Optional[float] = None,
         category: Optional[str] = None,
         source_type: Optional[str] = None,
-        where_filter: Optional[Dict[str, Any]] = None
+        where_filter: Optional[Dict[str, Any]] = None,
+        filter_per_chunk: bool = True,
     ) -> Dict[str, Any]:
         """
         Melakukan pencarian semantik dengan validasi guardrail threshold empiris.
-        Kueri di luar domain dengan kesamaan di bawah threshold akan ditolak.
+        Kueri di luar domain dengan kesamaan di bawah threshold akan ditolak, dan
+        secara default seluruh chunk ekor di bawah ambang disaring agar tidak masuk konteks.
 
         Returns:
-            Dict berisi status ('accepted' / 'rejected'), pesan keterangan, dan hasil pencarian.
+            Dict berisi status ('accepted' / 'rejected'), pesan keterangan, hasil pencarian,
+            serta jumlah chunk di bawah ambang yang tersaring ('filtered_out_count').
         """
         active_threshold = threshold if threshold is not None else self.threshold
         results = self.search(
@@ -156,7 +159,8 @@ class TobaKnowledgeRetriever:
                 "status": "rejected",
                 "message": "Di luar cakupan dokumen korpus",
                 "similarity": 0.0,
-                "results": []
+                "results": [],
+                "filtered_out_count": 0,
             }
 
         top_similarity = results[0]["similarity"]
@@ -170,14 +174,21 @@ class TobaKnowledgeRetriever:
                     f"di bawah ambang batas {active_threshold:.2f})"
                 ),
                 "similarity": top_similarity,
-                "results": []
+                "results": [],
+                "filtered_out_count": len(results),
             }
+
+        if filter_per_chunk:
+            filtered_results = [hit for hit in results if hit["similarity"] >= active_threshold]
+        else:
+            filtered_results = results
 
         return {
             "status": "accepted",
             "message": "Pencarian berhasil",
             "similarity": top_similarity,
-            "results": results
+            "results": filtered_results,
+            "filtered_out_count": len(results) - len(filtered_results),
         }
 
 
@@ -197,7 +208,8 @@ def query_knowledge_base(
     query_text: str,
     top_k: int = 3,
     where_filter: Optional[Dict[str, Any]] = None,
-    threshold: Optional[float] = None
+    threshold: Optional[float] = None,
+    filter_per_chunk: bool = True,
 ) -> Union[List[Dict[str, Any]], str]:
     """
     Fungsi antarmuka pencarian semantik utama sesuai spesifikasi Fase 4.
@@ -207,6 +219,7 @@ def query_knowledge_base(
         top_k: Jumlah dokumen teratas yang dicari.
         where_filter: Filter metadata ChromaDB (opsional).
         threshold: Ambang batas toleransi penolakan guardrail.
+        filter_per_chunk: Jika True, saring chunk ekor di bawah ambang.
 
     Returns:
         List[Dict]: Daftar dokumen relevan jika lolos guardrail.
@@ -217,7 +230,8 @@ def query_knowledge_base(
         query=query_text,
         top_k=top_k,
         threshold=threshold,
-        where_filter=where_filter
+        where_filter=where_filter,
+        filter_per_chunk=filter_per_chunk,
     )
 
     if guardrail_response["status"] == "rejected":

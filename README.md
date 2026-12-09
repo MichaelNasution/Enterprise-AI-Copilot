@@ -7,7 +7,7 @@
 [![Astral uv](https://img.shields.io/badge/uv-Package%20Manager-DE5FE9?style=for-the-badge&logo=astral&logoColor=white)](https://docs.astral.sh/uv/)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-HNSW%20Cosine-FF6F00?style=for-the-badge)](https://www.trychroma.com/)
 [![Model](https://img.shields.io/badge/SBERT-Multilingual%20MiniLM%20L12-00897B?style=for-the-badge)](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
-[![Tests](https://img.shields.io/badge/Pytest-37%20M3%20%2B%2022%20M1%2FM2%20Passed-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#instalasi--menjalankan-astral-uv)
+[![Tests](https://img.shields.io/badge/Pytest-40%20M3%20%2B%2022%20M1%2FM2%20Passed-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#instalasi--menjalankan-astral-uv)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F7DF1E?style=for-the-badge)](LICENSE)
 
 *Dikembangkan untuk Mata Kuliah **10S3001 Kecerdasan Buatan (+P)** — Program Studi Sistem Informasi, **Institut Teknologi Del***
@@ -33,9 +33,10 @@
 
 ### Hasil uji akses Gemini untuk Milestone 4
 
-Pada 9 Desember 2026, tim menguji `gemini-2.5-flash` sesuai modul T04 melalui SDK Python `google-genai`. API key proyek berhasil mengambil daftar model, dan `gemini-2.5-flash` tercantum di sana. Saat tim mengirim prompt melalui `generate_content`, API mengembalikan `404 NOT_FOUND` dan menjelaskan bahwa model tersebut sudah ditutup untuk pengguna baru. Pada percobaan ini tidak terjadi pengalihan otomatis.
+Pada 9 Desember 2026 (`2026-12-09T08:42:04Z`), tim menguji konektivitas SDK Python `google-genai` (`2.24.0`) melalui skrip [`analysis/smoke_test_gemini.py`](analysis/smoke_test_gemini.py) menggunakan `GEMINI_API_KEY` (lihat hasil terstruktur pada [`analysis/gemini_smoke_test.json`](analysis/gemini_smoke_test.json) dan templat konfigurasi [`.env.example`](.env.example)):
 
-API menyarankan `gemini-3.5-flash-lite`. Panggilan ke model pengganti masih perlu diuji. Saat uji berhasil, catat ID model yang diminta, jawaban yang diterima, dan nilai `respons.model_version` jika tersedia.
+* **`gemini-2.5-flash`** *(model tertulis di modul T04)*: API key proyek sempat melihat ID ini di daftar model, tetapi panggilan `generate_content` mengembalikan **`404 NOT_FOUND`** (`279.11 ms`) dengan pesan bahwa `models/gemini-2.5-flash` sudah tidak tersedia bagi pengguna baru dan menyarankan **`models/gemini-3.5-flash-lite`**. Pada percobaan kami tidak terjadi pengalihan otomatis.
+* **`gemini-3.5-flash-lite`** *(model pengganti terkonfigurasi di `.env`)*: panggilan `generate_content` berhasil dengan respons **`"SIAP"`** (`402.88 ms`), `model_version` yang dilaporkan server API adalah **`gemini-3.5-flash-lite`**, dan penggunaan token tercatat `27` input + `2` output = `29` total token.
 
 ---
 
@@ -211,15 +212,15 @@ Pada Milestone 3 dibangun memori semantik perusahaan (*Enterprise Knowledge Base
 <summary>📊 <b>Klik untuk melihat Tabel Hasil Benchmark 5 Kueri Bisnis (Milestone 3)</b></summary>
 <br/>
 
-| ID | Skenario Kueri Uji Bisnis | Top-1 Similarity | Status Guardrail ($\tau=0.58$) | $P@3$ | $R@3$ | $\text{MRR}$ | $\text{nDCG@3}$ |
+| ID | Skenario Kueri Uji Bisnis | Top-1 Similarity | Status Guardrail ($\tau=0.58$) | $P@3$ | $R@3$ lokal | $\text{MRR}$ | $\text{nDCG@3}$ |
 |:---:|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Q1** | *Exact Match* — Tarif retribusi tempat rekreasi & olahraga | `0.7548` | ✅ Lolos (In-Domain) | `1.00` | `1.00` | `1.00` | `1.00` |
-| **Q2** | *Parafrasa/Sinonim* — Aturan kamar penginapan homestay warga | `0.6756` | ✅ Lolos (In-Domain) | `1.00` | `1.00` | `1.00` | `1.00` |
-| **Q3** | *Metadata Filter* — Rekomendasi wisata pantai pesisir Toba | `0.7454` | ✅ Lolos (In-Domain) | `1.00` | `1.00` | `1.00` | `1.00` |
-| **Q4** | *Kueri Ambigu* — Tempat makan dan aturan kebersihan | `0.6377` | ✅ Lolos (In-Domain) | `1.00` | `1.00` | `1.00` | `1.00` |
-| **Q5** | *Out-of-Domain* — Rumus turunan kalkulus & bursa transfer bola | `0.3845` | 🛡️ **Ditolak Guardrail** | `1.00`* | `1.00`* | — | — |
+| **Q1** | *Exact Match* — `tarif retribusi tempat rekreasi dan sarana olah raga` | `0.7548` | ✅ Lolos (In-Domain) | `1.00` | `0.60` | `1.00` | `1.00` |
+| **Q2** | *Parafrasa/Sinonim* — `berapa biaya tiket masuk tempat wisata pantai dan pesisir danau toba` | `0.6756` | ✅ Lolos (In-Domain) | `1.00` | `0.60` | `1.00` | `1.00` |
+| **Q3** | *Metadata Filter (`standar_layanan`)* — `kamar tidur dan fasilitas toilet tamu` | `0.7454` | ✅ Lolos (In-Domain) | `1.00` | `0.60` | `1.00` | `1.00` |
+| **Q4** | *Kueri Ambigu* — `keamanan dan kenyamanan tempat menginap` | `0.6377` | ✅ Lolos (In-Domain) | `1.00` | `0.60` | `1.00` | `1.00` |
+| **Q5** | *Out-of-Domain* — `rumus kalkulus turunan dan integral fungsi trigonometri aljabar` | `0.3845` | 🛡️ **Ditolak Guardrail** | `1.00`* | `1.00`* | `1.00`* | `1.00`* |
 
-*\*Kueri Q5 berhasil ditolak sepenuhnya oleh sistem guardrail (True Negative = 100%).*
+*\*`R@3 lokal = 0.60` (3/5 kandidat teratas, bukan recall seluruh korpus; mengacu pada [`analysis/retrieval_benchmark_rerun.csv`](analysis/retrieval_benchmark_rerun.csv) dan Laporan M3 hlm. 18–19). Pada Q5, nilai `1.00` merupakan indikator penolakan guardrail yang berhasil. Pada kalibrasi 14 kueri ([`analysis/threshold_rerun.csv`](analysis/threshold_rerun.csv)), ambang `0.58` menerima 7/10 kueri bisnis dan menolak 4/4 kueri luar domain.*
 
 </details>
 
@@ -310,9 +311,12 @@ uv run python analysis/comparative_lexical.py  # eksperimen komparasi TF-IDF vs 
 uv run python analysis/model_comparison.py     # eksperimen Multilingual vs Monolingual English
 uv run python analysis/latency_benchmark.py    # benchmark latensi & memori HNSW ANN vs Brute-Force
 
-# 5. Pengujian Unit Otomatis (Pytest)
-uv run pytest -v                               # jalankan 37 unit tests Milestone 3
-uv run pytest test_search.py test_solver.py -v # jalankan 22 unit tests Milestone 1 & 2
+# 5. Pengujian Unit Otomatis (Pytest: 62 tests = 40 M3 + 12 M1 + 10 M2)
+uv run pytest -v
+
+# 6. Konfigurasi Lingkungan & Uji Koneksi Gemini (Fase 0 Milestone 4)
+# Salin .env.example menjadi .env lalu isi GEMINI_API_KEY lokal Anda
+uv run python -m analysis.smoke_test_gemini
 ```
 
 ---
