@@ -22,6 +22,10 @@ wheels/
 # Basis data vektor ChromaDB (dibangun ulang dari korpus lewat pipeline ingestion)
 chroma_db/
 
+# Basis data operasional SQLite (dibangun ulang deterministik dari JSONL lewat src.build_operational_db)
+data/toba_operational.db
+data/toba_operational.db-*
+
 # Log & OS
 *.log
 .DS_Store
