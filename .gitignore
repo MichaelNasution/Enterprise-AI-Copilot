@@ -36,3 +36,6 @@ scratch/
 
 # Local agent configurations & skills (Antigravity/RTK)
 .agents/
+
+/milestone_modul_document/
+/milestone_reporting_document/
