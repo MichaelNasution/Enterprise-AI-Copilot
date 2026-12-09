@@ -43,8 +43,16 @@ class CitationAuditResult:
 
 
 def _normalize_mcp_key(raw_tag: str) -> str:
-    """Normalkan spasi di sekitar pemisah pipa '|' pada sitasi MCP."""
-    parts = [part.strip() for part in raw_tag.strip().split("|")]
+    """Normalkan spasi dan jeda baris pada pemisah ':' serta pipa '|' sitasi MCP."""
+    parts = [
+        re.sub(
+            r"^(MCP)\s*:\s*",
+            r"\1:",
+            re.sub(r"\s+", " ", part.strip()),
+            flags=re.IGNORECASE,
+        )
+        for part in raw_tag.strip().split("|")
+    ]
     return " | ".join(part for part in parts if part)
 
 

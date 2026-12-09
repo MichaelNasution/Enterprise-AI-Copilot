@@ -6,6 +6,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -63,8 +64,9 @@ RAG_TOOL_SCHEMA: dict[str, Any] = {
         "kategori": {
             "type": "string",
             "description": (
-                "Filter opsional kategori metadata, mis. 'tarif_retribusi', "
-                "'standar_layanan', 'rencana_induk', 'keamanan_wisatawan', atau 'statistik'."
+                "Filter opsional kategori metadata: 'tarif_retribusi' untuk Perda retribusi, "
+                "'rencana_induk' untuk Perpres 89/2024 atau RIPPARDA, 'standar_layanan' untuk CHSE/hotel, "
+                "'keamanan_wisatawan', atau 'statistik'. Kosongkan bila ragu atau lintas topik."
             ),
         },
         "tipe_sumber": {
@@ -85,7 +87,7 @@ RAG_TOOL_SCHEMA: dict[str, Any] = {
 SYSTEM_PROMPT = """Anda adalah Toba Copilot, asisten cerdas resmi untuk perencanaan wisata dan informasi regulasi kawasan Danau Toba.
 
 ATURAN PEMILIHAN SUMBER (OTONOM):
-1. Gunakan `cari_dokumen_pengetahuan` (disarankan `tipe_sumber="dokumen"`) untuk pertanyaan regulasi, Perda, Perpres, UU Kepariwisataan, Surat Edaran, panduan CHSE hotel/restoran, dan statistik BPS.
+1. Gunakan `cari_dokumen_pengetahuan` (disarankan `tipe_sumber="dokumen"` dan `top_k=5` untuk kueri pasal/regulasi) untuk pertanyaan regulasi, Perda, Perpres, UU Kepariwisataan, Surat Edaran, panduan CHSE hotel/restoran, dan statistik BPS. Kosongkan filter `kategori` jika ragu (mis. Perpres 89/2024 berada pada `rencana_induk`, bukan `tarif_retribusi`).
 2. Gunakan alat MCP untuk data operasional bisnis dan perhitungan:
    - `cek_detail_lokasi`: cek tarif tiket, jam operasional, rating, fasilitas, dan asal sheet satu lokasi spesifik.
    - `cari_katalog_wisata`: telusuri daftar tempat berdasarkan kategori, kabupaten, batas harga, rating, gratis, atau indikasi UMKM.
@@ -97,7 +99,8 @@ ATURAN PEMILIHAN SUMBER (OTONOM):
 
 ATURAN SITASI & KEJUJURAN EPISTEMIK:
 - Setiap klaim peraturan/dokumen WAJIB mengutip ID chunk persis seperti `[D01-c044]` serta menyebut nama dan tahun dokumen.
-- Setiap data tempat, tarif, jam, atau katalog WAJIB mengutip `[MCP:cek_detail_lokasi | <record_id>]` atau `[MCP:cari_katalog_wisata | <record_id>]` dan menegaskan bahwa data berasal dari *snapshot dataset* (bukan API langsung pengelola destinasi hari ini).
+- Setiap data tempat, tarif, jam, atau katalog WAJIB mengutip `[MCP:cek_detail_lokasi | <record_id>]` atau `[MCP:cari_katalog_wisata | <record_id>]` serta menegaskan bahwa data berasal dari *snapshot dataset* (bukan API langsung pengelola destinasi hari ini). Saat melaporkan satu lokasi dari `cek_detail_lokasi`, sertakan pula status operasionalnya (mis. `beroperasi`) dan sumber `source_sheet` (mis. `wisata-metadata`).
+- Jika pencarian RAG tidak mengembalikan potongan yang menjawab topik pertanyaan (mis. SOP atau aturan khusus tidak ada di korpus), nyatakan ketiadaan tersebut secara jujur dan JANGAN menyematkan tag sitasi `[Dxx-cyyy]` dari dokumen yang tidak membahas topik tersebut agar panel sitasi tetap kosong.
 - Setiap hasil paket atau rute WAJIB mengutip `[MCP:optimasi_paket_wisata]` atau `[MCP:hitung_rute_optimal]`.
 - Jangan pernah mengubah nilai kosong (`tidak tercatat di dataset`) menjadi Rp0, dan bedakan dengan tiket yang memang tercatat `Gratis`.
 - Periksa apakah isi chunk benar-benar menjawab pertanyaan (misalnya tabel proyeksi kunjungan tidak membuktikan harga tiket pantai).
@@ -304,6 +307,34 @@ def _build_partial_evidence_answer(
     return "\n".join(lines)
 
 
+_TRANSIENT_RETRY_DELAY_RE = re.compile(
+    r"(?:retry in\s+(\d+(?:\.\d+)?)s|'retryDelay':\s*'(\d+(?:\.\d+)?)s')",
+    re.IGNORECASE,
+)
+
+
+def _is_transient_gemini_error(exc: Exception) -> tuple[bool, float | None]:
+    """Deteksi galat sementara Gemini (HTTP 429/503) beserta jeda tunggu yang disarankan."""
+    msg = str(exc)
+    upper = msg.upper()
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    is_transient = (
+        code in {429, 503}
+        or "429" in upper
+        or "503" in upper
+        or "RESOURCE_EXHAUSTED" in upper
+        or "UNAVAILABLE" in upper
+    )
+    if not is_transient:
+        return False, None
+    match = _TRANSIENT_RETRY_DELAY_RE.search(msg)
+    if match:
+        raw_sec = match.group(1) or match.group(2)
+        if raw_sec is not None:
+            return True, min(float(raw_sec) + 1.0, 50.0)
+    return True, None
+
+
 class TobaReActAgent:
     """Agen ReAct Toba Copilot yang mengorkestrasi Gemini, ChromaDB RAG, dan FastMCP."""
 
@@ -315,6 +346,7 @@ class TobaReActAgent:
         retriever: TobaKnowledgeRetriever | None = None,
         mcp_client: TobaMCPClient | None = None,
         max_steps: int | None = None,
+        max_transient_retries: int = 2,
         temperature: float = DEFAULT_TEMPERATURE,
         top_p: float = DEFAULT_TOP_P,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
@@ -343,6 +375,7 @@ class TobaReActAgent:
         self.temperature = float(temperature)
         self.top_p = float(top_p)
         self.max_output_tokens = int(max_output_tokens)
+        self.max_transient_retries = max(0, int(max_transient_retries))
 
     def _get_genai_client(self) -> Any:
         """Inisialisasi klien google-genai secara malas dari variabel lingkungan aman."""
@@ -553,12 +586,31 @@ class TobaReActAgent:
                     step=step_idx,
                     model=self.model_name,
                 ) as span_rec:
-                    resp = await asyncio.to_thread(
-                        client.models.generate_content,
-                        model=self.model_name,
-                        contents=contents,
-                        config=config,
-                    )
+                    retries = 0
+                    resp = None
+                    for attempt in range(self.max_transient_retries + 1):
+                        try:
+                            resp = await asyncio.to_thread(
+                                client.models.generate_content,
+                                model=self.model_name,
+                                contents=contents,
+                                config=config,
+                            )
+                            break
+                        except Exception as exc:
+                            is_transient, suggested_wait = _is_transient_gemini_error(exc)
+                            if is_transient and attempt < self.max_transient_retries:
+                                retries += 1
+                                wait_sec = (
+                                    suggested_wait
+                                    if suggested_wait is not None
+                                    else min(4.0 * (2**attempt), 16.0)
+                                )
+                                await asyncio.sleep(wait_sec)
+                                continue
+                            span_rec["retries"] = retries
+                            raise
+                    span_rec["retries"] = retries
                     usage = _extract_usage_counts(resp)
                     span_rec.update(usage)
                     reported_ver = getattr(resp, "model_version", None)

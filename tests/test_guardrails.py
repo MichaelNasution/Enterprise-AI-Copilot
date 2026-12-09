@@ -286,3 +286,35 @@ def test_unsplit_dataset_citations_checked_against_current_evidence():
     assert [r.citation_id for r in audit.verified_citations] == [observed]
     assert audit.phantom_citations == [missing]
     assert "Klaim keliru" not in audit.cleaned_answer
+
+
+def test_citation_verifier_accepts_newline_wrapped_mcp_tag() -> None:
+    """Pastikan tag MCP yang terpotong baris baru tetap cocok secara kanonik."""
+    registry = EvidenceRegistry()
+    registry.register_mcp_result(
+        "optimasi_paket_wisata",
+        {
+            "status": "ok",
+            "kabupaten": "Toba",
+            "anggaran_rupiah": 350000,
+            "total_biaya_estimasi": 31500,
+            "paket": {
+                "destinasi_utama": {
+                    "record_id": "85e9397ce5ba41155f40",
+                    "nama": "Arung Jeram Desa Parhitean",
+                    "biaya_dipakai": 0,
+                }
+            },
+        },
+    )
+    answer = (
+        "Destinasi utama yang direkomendasikan adalah Arung Jeram Desa Parhitean "
+        "[MCP:\noptimasi_paket_wisata | 85e9397ce5ba41155f40]."
+    )
+    audit = verify_and_clean_citations(answer, registry)
+    assert audit.has_phantom_citations is False
+    assert audit.citation_precision == 1.0
+    assert any(
+        c.citation_id == "MCP:optimasi_paket_wisata | 85e9397ce5ba41155f40"
+        for c in audit.verified_citations
+    )

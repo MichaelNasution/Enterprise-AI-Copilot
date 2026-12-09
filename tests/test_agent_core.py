@@ -507,3 +507,65 @@ def test_failed_handshake_does_not_leave_client_connected(monkeypatch):
     with pytest.raises(ConnectionError):
         asyncio.run(client.__aenter__())
     assert not client.is_connected
+
+
+def test_agent_retries_transient_503_and_fails_fast_on_400(
+    isolated_operational_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Memastikan galat sementara 503 dicoba ulang (retries=1), sedangkan 400 langsung berhenti."""
+    import agent_core
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(agent_core.asyncio, "sleep", _no_sleep)
+
+    class _TransientThenOkModels:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate_content(self, **_kwargs: Any) -> types.GenerateContentResponse:
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+            return _fake_text_response(
+                "Selamat datang di asisten wisata Danau Toba. Silakan ajukan pertanyaan Anda."
+            )
+
+    class _ClientTransient:
+        def __init__(self) -> None:
+            self.models = _TransientThenOkModels()
+
+    transient_client = _ClientTransient()
+    agent_ok = TobaReActAgent(
+        genai_client=transient_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    res_ok = agent_ok.run("Halo Danau Toba?")
+    assert res_ok.status == "COMPLETED"
+    assert transient_client.models.calls == 2
+    llm_spans = [s for s in res_ok.telemetry_spans if s["span"] == "llm_call"]
+    assert len(llm_spans) == 1
+    assert llm_spans[0]["retries"] == 1
+
+    class _BadRequestModels:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate_content(self, **_kwargs: Any) -> types.GenerateContentResponse:
+            self.calls += 1
+            raise ValueError("400 INVALID_ARGUMENT: bad schema.")
+
+    class _ClientBad:
+        def __init__(self) -> None:
+            self.models = _BadRequestModels()
+
+    bad_client = _ClientBad()
+    agent_bad = TobaReActAgent(
+        genai_client=bad_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    res_bad = agent_bad.run("Halo Danau Toba?")
+    assert res_bad.status == "MODEL_ERROR"
+    assert bad_client.models.calls == 1
