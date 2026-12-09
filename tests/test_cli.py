@@ -256,3 +256,9 @@ def test_cli_missing_api_key_returns_actionable_error(monkeypatch, capsys) -> No
 
     rc_empty = chat.main(["--once", "   "])
     assert rc_empty == 1
+
+
+def test_cli_rejects_directory_as_operational_database(tmp_path):
+    errors, resolved = chat._check_agent_prerequisites(tmp_path, require_api_key=False)
+    assert resolved == tmp_path
+    assert any("SQLite" in message for message in errors)

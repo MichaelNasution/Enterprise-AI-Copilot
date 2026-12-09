@@ -88,8 +88,9 @@ class TobaMCPClient:
         return fastmcp.Client(transport)
 
     async def __aenter__(self) -> TobaMCPClient:
-        self._client = self._build_client()
-        await asyncio.wait_for(self._client.__aenter__(), timeout=self.timeout_seconds)
+        client = self._build_client()
+        await asyncio.wait_for(client.__aenter__(), timeout=self.timeout_seconds)
+        self._client = client
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:

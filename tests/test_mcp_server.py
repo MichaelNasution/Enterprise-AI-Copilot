@@ -329,3 +329,20 @@ def test_mcp_stdio_subprocess_raw_jsonrpc_wire_clean(isolated_db: Path) -> None:
     assert by_id[5]["result"]["isError"] is True
     assert by_id[6]["result"]["isError"] is False
     assert by_id[7]["error"]["code"] == -32601
+
+
+def test_package_unknown_upper_price_is_not_a_budget_guarantee(isolated_db):
+    with sqlite3.connect(isolated_db) as conn:
+        conn.execute("UPDATE places SET harga_max = NULL WHERE record_type = 'accommodation'")
+
+    async def check():
+        async with fastmcp.Client(mcp) as client:
+            args = {"anggaran_rupiah": 350000, "kabupaten": "Toba"}
+            for basis, status in [("min", "ok"), ("max", "infeasible")]:
+                result = await client.call_tool("optimasi_paket_wisata", {**args, "basis_harga": basis})
+                payload = _extract_payload(result)
+                assert payload["status"] == status
+                if basis == "min":
+                    assert payload["total_batas_atas_maks"] is None
+
+    asyncio.run(check())

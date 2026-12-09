@@ -275,3 +275,14 @@ def test_high_score_wrong_evidence_q2_d03_c144_exposes_verification_metadata() -
     assert top_chunk["doc_id"] == "D03"
     assert top_chunk["similarity"] >= 0.58
     assert "proyeksi kunjungan" in res["catatan_verifikasi"].lower()
+
+
+def test_unsplit_dataset_citations_checked_against_current_evidence():
+    registry = EvidenceRegistry()
+    observed = "R-9730123eaff5fd42d751"
+    missing = "R-00000000000000000000"
+    registry.register_rag_result({"chunks": [{"chunk_id": observed, "source_type": "dataset"}]})
+    audit = verify_and_clean_citations(f"Tarif tercatat [{observed}].\nKlaim keliru [{missing}].", registry)
+    assert [r.citation_id for r in audit.verified_citations] == [observed]
+    assert audit.phantom_citations == [missing]
+    assert "Klaim keliru" not in audit.cleaned_answer

@@ -477,7 +477,7 @@ def optimasi_paket_wisata(
         )
 
     kab_clean = kabupaten.strip() if isinstance(kabupaten, str) and kabupaten.strip() else None
-    price_col = "harga_min" if basis_harga == "min" else "COALESCE(harga_max, harga_min)"
+    price_col = "harga_min" if basis_harga == "min" else "harga_max"
 
     category_filters = {
         "homestay": "record_type = 'accommodation'",
@@ -504,7 +504,7 @@ def optimasi_paket_wisata(
                     f"""
                     SELECT * FROM places
                     WHERE {cat_sql}
-                      AND harga_min IS NOT NULL
+                      AND {price_col} IS NOT NULL
                       AND is_umkm = ?{kab_sql}
                     ORDER BY {price_col} ASC, (rating IS NULL) ASC, COALESCE(rating, 0.0) DESC, record_id ASC
                     LIMIT 15
@@ -517,11 +517,7 @@ def optimasi_paket_wisata(
                         continue
                     seen_ids.add(rec_id)
                     row_by_id[rec_id] = row
-                    cost_val = (
-                        row["harga_min"]
-                        if basis_harga == "min"
-                        else (row["harga_max"] if row["harga_max"] is not None else row["harga_min"])
-                    )
+                    cost_val = row[price_col]
                     items.append(
                         ItemWisata(
                             id=rec_id,
@@ -580,18 +576,16 @@ def optimasi_paket_wisata(
 
         paket_detail: dict[str, dict[str, Any]] = {}
         total_dipakai = 0
-        total_maks = 0
+        total_maks: int | None = 0
         jumlah_umkm = 0
         for var_name, item in solusi.items():
             src_row = row_by_id[item.id]
             biaya_item = int(round(item.harga))
-            max_item = (
-                int(src_row["harga_max"])
-                if src_row["harga_max"] is not None
-                else int(src_row["harga_min"])
-            )
             total_dipakai += biaya_item
-            total_maks += max_item
+            if src_row["harga_max"] is None:
+                total_maks = None
+            elif total_maks is not None:
+                total_maks += int(src_row["harga_max"])
             if item.is_umkm:
                 jumlah_umkm += 1
             paket_detail[var_name] = {

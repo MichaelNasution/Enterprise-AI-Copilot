@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -396,10 +397,6 @@ def build_operational_db(
 
     target_path = db_path.resolve()
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target_path.with_name(target_path.name + ".tmp")
-    if tmp_path.exists():
-        tmp_path.unlink()
-
     counts_by_type = dict(Counter(row["record_type"] for row in parsed_rows))
     price_buckets = {
         "priced_positive": sum(
@@ -411,8 +408,38 @@ def build_operational_db(
     umkm_count = sum(1 for row in parsed_rows if row["is_umkm"] == 1)
     imported_at_utc = datetime.now(timezone.utc).isoformat()
 
-    conn = sqlite3.connect(tmp_path)
+    with tempfile.NamedTemporaryFile(dir=target_path.parent, delete=False) as staged:
+        tmp_path = Path(staged.name)
     try:
+        conn = sqlite3.connect(tmp_path)
+        try:
+            _populate_database(conn, parsed_rows, [
+                ("source_jsonl", str(source_jsonl)),
+                ("source_jsonl_sha256", source_sha256),
+                ("total_records", str(len(parsed_rows))),
+                ("imported_at_utc", imported_at_utc),
+                ("snapshot_disclaimer", SNAPSHOT_DISCLAIMER),
+                ("umkm_disclaimer", UMKM_DISCLAIMER),
+                ("counts_by_type_json", json.dumps(counts_by_type, ensure_ascii=False, sort_keys=True)),
+                ("counts_by_price_bucket_json", json.dumps(price_buckets, ensure_ascii=False, sort_keys=True)),
+                ("umkm_indicated_count", str(umkm_count)),
+            ])
+        finally:
+            conn.close()
+        summary = verify_operational_db(tmp_path, verify_expected_counts=verify_expected_counts)
+        os.replace(tmp_path, target_path)
+        summary["db_path"] = str(target_path)
+        return summary
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _populate_database(
+    conn: sqlite3.Connection,
+    parsed_rows: list[dict[str, Any]],
+    meta_rows: list[tuple[str, str]],
+) -> None:
+    with conn:
         _create_schema(conn)
         conn.executemany(
             """
@@ -432,28 +459,7 @@ def build_operational_db(
             """,
             parsed_rows,
         )
-        meta_rows = [
-            ("source_jsonl", str(source_jsonl)),
-            ("source_jsonl_sha256", source_sha256),
-            ("total_records", str(len(parsed_rows))),
-            ("imported_at_utc", imported_at_utc),
-            ("snapshot_disclaimer", SNAPSHOT_DISCLAIMER),
-            ("umkm_disclaimer", UMKM_DISCLAIMER),
-            ("counts_by_type_json", json.dumps(counts_by_type, ensure_ascii=False, sort_keys=True)),
-            ("counts_by_price_bucket_json", json.dumps(price_buckets, ensure_ascii=False, sort_keys=True)),
-            ("umkm_indicated_count", str(umkm_count)),
-        ]
         conn.executemany("INSERT INTO dataset_meta (key, value) VALUES (?, ?)", meta_rows)
-        conn.commit()
-    except Exception:
-        conn.close()
-        if tmp_path.exists():
-            tmp_path.unlink()
-        raise
-    conn.close()
-
-    os.replace(tmp_path, target_path)
-    return verify_operational_db(target_path, verify_expected_counts=verify_expected_counts)
 
 
 if __name__ == "__main__":

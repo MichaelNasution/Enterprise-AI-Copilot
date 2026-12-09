@@ -1,5 +1,6 @@
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 import chromadb
@@ -200,7 +201,13 @@ def get_default_retriever() -> TobaKnowledgeRetriever:
     """Mengambil atau menginisialisasi singleton instance TobaKnowledgeRetriever."""
     global _default_retriever
     if _default_retriever is None:
-        _default_retriever = TobaKnowledgeRetriever()
+        threshold = float(os.environ.get("TOBA_RAG_THRESHOLD") or DEFAULT_THRESHOLD)
+        if not -1 <= threshold <= 1:
+            raise ValueError("TOBA_RAG_THRESHOLD harus berada dalam rentang cosine [-1, 1].")
+        _default_retriever = TobaKnowledgeRetriever(
+            db_path=os.environ.get("TOBA_CHROMA_DIR") or "./data/chroma_db",
+            threshold=threshold,
+        )
     return _default_retriever
 
 

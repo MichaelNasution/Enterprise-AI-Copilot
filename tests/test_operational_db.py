@@ -172,3 +172,14 @@ def test_readonly_connection_blocks_writes(tmp_path: Path) -> None:
             conn.execute("DELETE FROM places")
     finally:
         conn.close()
+
+
+def test_failed_rebuild_preserves_published_database(tmp_path):
+    db = tmp_path / "catalog.db"
+    build_operational_db(db_path=db)
+    previous = db.read_bytes()
+    incomplete = tmp_path / "empty.jsonl"
+    incomplete.write_text("", encoding="utf-8")
+    with pytest.raises(AssertionError, match="404"):
+        build_operational_db(incomplete, db)
+    assert db.read_bytes() == previous

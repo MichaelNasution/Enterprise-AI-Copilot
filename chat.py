@@ -111,7 +111,7 @@ def _check_agent_prerequisites(
                 "`uv run python chat.py --rag-only` untuk mode pencarian basis pengetahuan offline."
             )
 
-    if require_db and not resolved_db.exists():
+    if require_db and not resolved_db.is_file():
         errors.append(
             f"Basis data operasional SQLite tidak ditemukan di '{resolved_db}'. "
             "Jalankan `uv run python -m src.build_operational_db` terlebih dahulu, arahkan `--db`, "
@@ -396,6 +396,7 @@ def main(
     """CLI entrypoint supporting both Milestone 4 ReAct Agent and Milestone 3 `--rag-only` mode."""
     _configure_console_encoding()
     args = build_arg_parser().parse_args(argv)
+    load_dotenv()
 
     if args.rag_only:
         if args.once is not None:

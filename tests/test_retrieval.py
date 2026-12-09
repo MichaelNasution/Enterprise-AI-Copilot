@@ -198,3 +198,15 @@ def test_guardrail_live_query_all_returned_chunks_meet_threshold(retriever):
     assert len(res["results"]) >= 1
     assert all(hit["similarity"] >= retriever.threshold for hit in res["results"])
 
+
+
+def test_default_retriever_uses_configured_index_and_threshold(monkeypatch, tmp_path):
+    from unittest.mock import patch
+    from src import retriever
+
+    monkeypatch.setattr(retriever, "_default_retriever", None)
+    monkeypatch.setenv("TOBA_CHROMA_DIR", str(tmp_path))
+    monkeypatch.setenv("TOBA_RAG_THRESHOLD", "0.73")
+    with patch.object(retriever, "TobaKnowledgeRetriever", autospec=True) as constructor:
+        assert retriever.get_default_retriever() is constructor.return_value
+        constructor.assert_called_once_with(db_path=str(tmp_path), threshold=0.73)

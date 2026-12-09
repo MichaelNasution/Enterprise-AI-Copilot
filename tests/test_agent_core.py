@@ -495,3 +495,15 @@ def test_agent_rag_budget_guard_redirects_to_mcp_and_completes(
     assert "D01-c044" in cited_ids
     assert "MCP:cek_detail_lokasi | 9730123eaff5fd42d751" in cited_ids
 
+
+
+def test_failed_handshake_does_not_leave_client_connected(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    client = TobaMCPClient()
+    transport = AsyncMock()
+    transport.__aenter__.side_effect = ConnectionError("server unavailable")
+    monkeypatch.setattr(client, "_build_client", lambda: transport)
+    with pytest.raises(ConnectionError):
+        asyncio.run(client.__aenter__())
+    assert not client.is_connected

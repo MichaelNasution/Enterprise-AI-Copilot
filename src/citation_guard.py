@@ -11,7 +11,7 @@ from src.retriever import DEFAULT_THRESHOLD, TobaKnowledgeRetriever, get_default
 
 
 _RAG_DOC_TAG_RE = re.compile(r"\[(D\d{2}-c\d+(?:\s*\|[^\]]*)?)\]")
-_RAG_DATA_TAG_RE = re.compile(r"\[(R-[0-9a-f]+-p\d+(?:\s*\|[^\]]*)?)\]")
+_RAG_DATA_TAG_RE = re.compile(r"\[(R-[0-9a-f]+(?:-p\d+)?(?:\s*\|[^\]]*)?)\]")
 _MCP_TAG_RE = re.compile(r"\[(MCP:[^\]]+)\]")
 _HEX_ID_TAG_RE = re.compile(r"\[([0-9a-f]{20})\]")
 
