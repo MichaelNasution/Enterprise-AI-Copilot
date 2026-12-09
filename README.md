@@ -319,6 +319,16 @@ uv run pytest -v
 uv run python -m analysis.smoke_test_gemini
 ```
 
+### Setup database lokal Milestone 4
+
+Setelah `git clone` atau `git pull` pertama yang membawa Fase 1, jalankan perintah berikut dari root proyek sebelum memakai fitur SQLite:
+
+```powershell
+uv run python -m src.build_operational_db
+```
+
+Perintah ini membuat `data/toba_operational.db` dari [dataset wisata](data/corpus/hackathon_tourism_clean.jsonl). Git mengabaikan file database lokal. Jalankan kembali perintah tersebut setiap kali dataset atau [skrip pembangun](src/build_operational_db.py) berubah.
+
 ---
 
 <div align="center">

@@ -43,17 +43,22 @@ DEFAULT_TOP_P = 0.95
 DEFAULT_MAX_OUTPUT_TOKENS = 1536
 
 RAG_TOOL_NAME = "cari_dokumen_pengetahuan"
+MAX_RAG_CALLS_PER_RUN = 2
 RAG_TOOL_DESCRIPTION = (
     "Cari potongan dokumen regulasi resmi (Perda, Perpres, UU, SE, panduan CHSE, statistik BPS) "
-    "atau fakta wisata di ChromaDB dengan ambang relevansi >= 0.58. "
-    "Gunakan tipe_sumber='dokumen' untuk pertanyaan hukum, aturan, SOP, atau standar."
+    "atau fakta wisata di ChromaDB dengan ambang relevansi >= 0.58 (default top_k=5). "
+    "Gunakan tipe_sumber='dokumen' serta sertakan kata kunci topik substantif dan filter kategori "
+    "(bukan hanya nomor peraturan seperti '12/2012') agar pencarian langsung mengenai pasal terkait."
 )
 RAG_TOOL_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "kueri": {
             "type": "string",
-            "description": "Pertanyaan atau kata kunci pencarian semantik minimal 3 karakter.",
+            "description": (
+                "Kata kunci topik substantif minimal 3 karakter (mis. 'objek retribusi tempat "
+                "rekreasi olahraga' selain nomor aturan)."
+            ),
         },
         "kategori": {
             "type": "string",
@@ -71,7 +76,7 @@ RAG_TOOL_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 1,
             "maximum": 5,
-            "description": "Jumlah maksimum potongan dokumen yang dikembalikan (1 sampai 5).",
+            "description": "Jumlah maksimum potongan dokumen yang dikembalikan (1 sampai 5, default 5).",
         },
     },
     "required": ["kueri"],
@@ -86,7 +91,7 @@ ATURAN PEMILIHAN SUMBER (OTONOM):
    - `cari_katalog_wisata`: telusuri daftar tempat berdasarkan kategori, kabupaten, batas harga, rating, gratis, atau indikasi UMKM.
    - `optimasi_paket_wisata`: susun kombinasi paket 4 kategori sesuai anggaran dan kebutuhan UMKM via CSP M2.
    - `hitung_rute_optimal`: hitung lintasan dan jarak tempuh terpendek via A* atau UCS M1.
-3. Jika pertanyaan menggabungkan aturan/regulasi dan data destinasi (atau paket + rute + SOP), panggil seluruh alat yang relevan secara berurutan.
+3. Batas eksekusi adalah maksimal 5 langkah. Jika pertanyaan menggabungkan aturan/regulasi dan data destinasi (hibrid), panggil seluruh alat yang relevan dan saling independen sekaligus dalam 1 putaran (atau segera beralih ke alat MCP yang tersisa pada langkah berikutnya), dan jangan memanggil `cari_dokumen_pengetahuan` lebih dari 2 kali per pertanyaan.
 4. Jika pertanyaan operasional belum menyebut nama lokasi atau anggaran yang dibutuhkan, minta klarifikasi secara singkat dan sopan tanpa menebak.
 5. Jika pertanyaan jelas di luar domain pariwisata/regulasi Danau Toba, tolak dengan santun tanpa memanggil alat bisnis atau mengarang jawaban.
 
@@ -436,8 +441,8 @@ class TobaReActAgent:
                     kueri = str(raw_args.get("kueri") or "")
                     kategori = raw_args.get("kategori")
                     tipe_sumber = raw_args.get("tipe_sumber")
-                    raw_top_k = raw_args.get("top_k", 3)
-                    top_k = int(raw_top_k) if raw_top_k is not None else 3
+                    raw_top_k = raw_args.get("top_k", 5)
+                    top_k = int(raw_top_k) if raw_top_k is not None else 5
 
                     rag_res = cari_dokumen_pengetahuan(
                         kueri=kueri,
@@ -536,6 +541,7 @@ class TobaReActAgent:
         )
 
         seen_calls: set[tuple[str, str]] = set()
+        rag_calls_done = 0
         actual_model_version: str | None = None
 
         for step_idx in range(1, self.max_steps + 1):
@@ -677,6 +683,38 @@ class TobaReActAgent:
                         trace_id=trace_id,
                     )
                 seen_calls.add(call_sig)
+
+                if tool_name == RAG_TOOL_NAME:
+                    if rag_calls_done >= MAX_RAG_CALLS_PER_RUN:
+                        guard_obs = wrap_tool_observation(
+                            tool_name,
+                            "RAG_BUDGET_GUARD: Pencarian dokumen sudah dilakukan 2 kali pada sesi ini. "
+                            "Jangan mengulang pencarian RAG lagi; segera panggil alat MCP yang masih diperlukan "
+                            "untuk bagian pertanyaan lainnya atau sintesis jawaban akhir hanya dari bukti yang "
+                            "sudah terkumpul (nyatakan keterbatasan secara jujur jika pasal spesifik belum ditemukan).",
+                        )
+                        steps.append(
+                            ReActStep(
+                                step_index=step_idx,
+                                thought=thought_str,
+                                action=tool_name,
+                                action_input=raw_args,
+                                observation=guard_obs,
+                                is_error=True,
+                                duration_ms=0.0,
+                            )
+                        )
+                        response_parts.append(
+                            types.Part.from_function_response(
+                                name=tool_name,
+                                response={
+                                    "is_error": True,
+                                    "observation": guard_obs,
+                                },
+                            )
+                        )
+                        continue
+                    rag_calls_done += 1
 
                 step_record, wrapped_obs = await self._execute_tool_call(
                     tool_name=tool_name,

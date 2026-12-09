@@ -428,3 +428,70 @@ def test_mcp_client_stdio_real_subprocess_discovery_and_call(
             assert "Balige" in err.text
 
     asyncio.run(_run())
+
+
+def test_agent_rag_budget_guard_redirects_to_mcp_and_completes(
+    isolated_operational_db: Path,
+) -> None:
+    """Memastikan batas anggaran RAG 2x mengarahkan model ke alat MCP dan tetap selesai dalam 5 langkah."""
+    fake_client = FakeGenAIClient(
+        [
+            _fake_fc_response(
+                "cari_dokumen_pengetahuan",
+                {
+                    "thought": "Cari regulasi objek retribusi Perda 12/2012.",
+                    "kueri": "tarif retribusi tempat rekreasi dan sarana olah raga",
+                    "tipe_sumber": "dokumen",
+                },
+            ),
+            _fake_fc_response(
+                "cari_dokumen_pengetahuan",
+                {
+                    "thought": "Perhalus pencarian pasal objek retribusi.",
+                    "kueri": "pasal objek retribusi perda",
+                    "kategori": "tarif_retribusi",
+                    "tipe_sumber": "dokumen",
+                },
+            ),
+            _fake_fc_response(
+                "cari_dokumen_pengetahuan",
+                {
+                    "thought": "Coba cari ulang definisi retribusi jasa usaha.",
+                    "kueri": "definisi retribusi jasa usaha",
+                    "kategori": "tarif_retribusi",
+                    "tipe_sumber": "dokumen",
+                },
+            ),
+            _fake_fc_response(
+                "cek_detail_lokasi",
+                {
+                    "thought": "Pencarian RAG sudah maksimal; periksa data tiket Pantai Lumban Bul-bul via MCP.",
+                    "nama_atau_id": "Pantai Pasir Putih Lumban Bul-bul Balige",
+                },
+            ),
+            _fake_text_response(
+                "Objek retribusi meliputi pelayanan tempat rekreasi dan sarana olah raga "
+                "[D01-c044], dan pada snapshot dataset Pantai Pasir Putih Lumban Bul-bul Balige "
+                "tercatat kisaran tiket Rp5.000 - Rp10.000 [MCP:cek_detail_lokasi | 9730123eaff5fd42d751]."
+            ),
+        ]
+    )
+
+    agent = TobaReActAgent(
+        genai_client=fake_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+        max_steps=5,
+    )
+    res = agent.run(
+        "Apa objek retribusi Perda 12/2012 dan kisaran tiket Pantai Pasir Putih Lumban Bul-bul Balige?"
+    )
+
+    assert res.status == "COMPLETED"
+    assert res.steps[2].is_error is True
+    assert "RAG_BUDGET_GUARD" in res.steps[2].observation
+    assert res.steps[3].action == "cek_detail_lokasi"
+    assert res.steps[3].is_error is False
+    cited_ids = {c.citation_id for c in res.citations}
+    assert "D01-c044" in cited_ids
+    assert "MCP:cek_detail_lokasi | 9730123eaff5fd42d751" in cited_ids
+
