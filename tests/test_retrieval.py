@@ -91,13 +91,14 @@ def test_retriever_guardrail_rejects_out_of_domain(retriever):
     harus ditolak oleh ambang batas (Guardrail Threshold).
     """
     out_of_domain_queries = [
+        "rumus kalkulus turunan dan integral fungsi trigonometri aljabar",
         "rumus fisika gaya gravitasi newton",
         "komputasi kuantum superkonduktor qubit entanglement",
         "rumus fisika medan magnetik hukum ampere"
     ]
 
     for ood_query in out_of_domain_queries:
-        response = retriever.search_with_guardrail(ood_query, top_k=3, threshold=0.25)
+        response = retriever.search_with_guardrail(ood_query, top_k=3)
         assert response["status"] == "rejected", (
             f"Kueri OOD '{ood_query}' harus ditolak (rejected), tapi status: {response['status']}"
         )
@@ -147,4 +148,20 @@ def test_mrr_and_ndcg_calculation():
     ranked_none = ["doc_X", "doc_Y"]
     assert calculate_mrr(ranked_none, ground_truth) == 0.0
     assert calculate_ndcg_at_k(ranked_none, ground_truth, k=2) == 0.0
+
+
+def test_default_threshold_aligned_to_058(retriever):
+    """Memastikan ambang bawaan retriever dan query_knowledge_base selaras pada 0,58."""
+    from src.retriever import DEFAULT_THRESHOLD, query_knowledge_base
+
+    assert DEFAULT_THRESHOLD == pytest.approx(0.58)
+    assert retriever.threshold == pytest.approx(0.58)
+    assert (
+        query_knowledge_base("rumus kalkulus turunan dan integral fungsi trigonometri aljabar")
+        == "Di luar cakupan dokumen korpus"
+    )
+    assert isinstance(
+        query_knowledge_base("tarif retribusi tempat rekreasi dan sarana olah raga"),
+        list,
+    )
 

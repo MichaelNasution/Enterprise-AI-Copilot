@@ -6,6 +6,9 @@ import chromadb
 from sentence_transformers import SentenceTransformer
 
 
+DEFAULT_THRESHOLD = 0.58
+
+
 class TobaKnowledgeRetriever:
     """
     Mesin pencarian semantik (Semantic Search Engine) untuk basis pengetahuan pariwisata Toba
@@ -18,7 +21,7 @@ class TobaKnowledgeRetriever:
         db_path: str = "./data/chroma_db",
         collection_name: str = "toba_knowledge_base",
         model_name: str = "paraphrase-multilingual-MiniLM-L12-v2",
-        threshold: float = 0.20
+        threshold: float = DEFAULT_THRESHOLD
     ):
         self.db_path = db_path
         self.collection_name = collection_name
@@ -194,7 +197,7 @@ def query_knowledge_base(
     query_text: str,
     top_k: int = 3,
     where_filter: Optional[Dict[str, Any]] = None,
-    threshold: float = 0.20
+    threshold: Optional[float] = None
 ) -> Union[List[Dict[str, Any]], str]:
     """
     Fungsi antarmuka pencarian semantik utama sesuai spesifikasi Fase 4.
@@ -304,7 +307,7 @@ if __name__ == "__main__":
 
     # Skenario 2: Kueri luar domain (terblokir guardrail)
     print("\n[Kueri 2 - Out-of-Domain]: 'Rumus fisika gaya gravitasi newton'")
-    hasil_2 = query_knowledge_base("Rumus fisika gaya gravitasi newton", threshold=0.25)
+    hasil_2 = query_knowledge_base("Rumus fisika gaya gravitasi newton")
     print(f"Respons Guardrail: {hasil_2}")
 
     # Skenario 3: Menggunakan filter metadata

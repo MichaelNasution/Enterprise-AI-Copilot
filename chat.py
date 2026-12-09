@@ -40,7 +40,7 @@ def main():
             break
 
         # Cari dokumen dengan validasi guardrail
-        res = retriever.search_with_guardrail(query=query, top_k=3, threshold=0.55)
+        res = retriever.search_with_guardrail(query=query, top_k=3)
 
         if res["status"] == "rejected":
             print(f"\n🛡️ [Ditolak Guardrail] {res['message']}")

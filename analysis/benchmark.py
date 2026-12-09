@@ -31,8 +31,7 @@ def run_benchmark():
     print("=" * 80)
 
     # Inisialisasi retriever dengan ambang batas empiris terkalibrasi (0.58)
-    EMPIRICAL_THRESHOLD = 0.58
-    retriever = TobaKnowledgeRetriever(threshold=EMPIRICAL_THRESHOLD)
+    retriever = TobaKnowledgeRetriever()
 
     # Definisi 5 Kueri Uji Bisnis Terstruktur
     test_cases = [
@@ -43,7 +42,7 @@ def run_benchmark():
             "filter": None,
             "target_expected_doc": "D01",
             "ground_truth_keywords": ["retribusi", "rekreasi", "tarif", "daerah", "olah raga"],
-            "threshold": EMPIRICAL_THRESHOLD
+            "threshold": retriever.threshold
         },
         {
             "id": "Q2_SYNONYM",
@@ -52,7 +51,7 @@ def run_benchmark():
             "filter": None,
             "target_expected_doc": "D01 / D03",
             "ground_truth_keywords": ["retribusi", "rekreasi", "pantai", "tiket", "tarif", "wisata", "danau toba"],
-            "threshold": EMPIRICAL_THRESHOLD
+            "threshold": retriever.threshold
         },
         {
             "id": "Q3_FILTER",
@@ -61,7 +60,7 @@ def run_benchmark():
             "filter": {"kategori": "standar_layanan"},
             "target_expected_doc": "D02 / D06",
             "ground_truth_keywords": ["pondok", "wisata", "kamar", "fasilitas", "layanan", "tamu", "hotel"],
-            "threshold": EMPIRICAL_THRESHOLD
+            "threshold": retriever.threshold
         },
         {
             "id": "Q4_AMBIGUOUS",
@@ -70,7 +69,7 @@ def run_benchmark():
             "filter": None,
             "target_expected_doc": "D02 / D06",
             "ground_truth_keywords": ["keamanan", "keselamatan", "hotel", "pondok", "kenyamanan", "chse"],
-            "threshold": EMPIRICAL_THRESHOLD
+            "threshold": retriever.threshold
         },
         {
             "id": "Q5_OOD",
@@ -79,7 +78,7 @@ def run_benchmark():
             "filter": None,
             "target_expected_doc": "NONE (Wajib Ditolak)",
             "ground_truth_keywords": [],
-            "threshold": EMPIRICAL_THRESHOLD
+            "threshold": retriever.threshold
         }
     ]
 
@@ -104,7 +103,6 @@ def run_benchmark():
         guardrail_res = retriever.search_with_guardrail(
             query=query,
             top_k=5,
-            threshold=threshold,
             where_filter=wfilter
         )
 
@@ -165,6 +163,9 @@ def run_benchmark():
             "query_id": qid,
             "tipe_kueri": qtype,
             "kueri": query,
+            "ambang": threshold,
+            "target": tc["target_expected_doc"],
+            "raw_top_id": raw_results[0]["id"] if raw_results else "",
             "filter_metadata": str(wfilter) if wfilter else "Tanpa Filter",
             "top_cosine_similarity": round(top_similarity, 4),
             "guardrail_status": status_guardrail,
@@ -179,10 +180,10 @@ def run_benchmark():
     # Simpan hasil benchmark ke CSV
     out_dir = Path("analysis")
     out_dir.mkdir(exist_ok=True)
-    csv_path = out_dir / "retrieval_benchmark.csv"
+    csv_path = out_dir / "retrieval_benchmark_rerun.csv"
 
     fieldnames = [
-        "query_id", "tipe_kueri", "kueri", "filter_metadata",
+        "ambang", "target", "raw_top_id", "query_id", "tipe_kueri", "kueri", "filter_metadata",
         "top_cosine_similarity", "guardrail_status",
         "precision_at_3", "recall_at_3", "mrr", "ndcg_at_3",
         "top_doc_id", "top_doc_excerpt"

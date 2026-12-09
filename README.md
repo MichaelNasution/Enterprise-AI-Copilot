@@ -31,6 +31,12 @@
 > 🟡 **Milestone 4 (W11)** &nbsp;`[NEXT]`&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; : Agentic RAG Pipeline (LLM + Dynamic Retrieval + MCP Tools)  
 > ⚪ **Milestone 5 (W13)** &nbsp;`[PLANNED]`&nbsp; : Interactive Web Application & Analytics Dashboard (Gradio)
 
+### Hasil uji akses Gemini untuk Milestone 4
+
+Pada 9 Desember 2026, tim menguji `gemini-2.5-flash` sesuai modul T04 melalui SDK Python `google-genai`. API key proyek berhasil mengambil daftar model, dan `gemini-2.5-flash` tercantum di sana. Saat tim mengirim prompt melalui `generate_content`, API mengembalikan `404 NOT_FOUND` dan menjelaskan bahwa model tersebut sudah ditutup untuk pengguna baru. Pada percobaan ini tidak terjadi pengalihan otomatis.
+
+API menyarankan `gemini-3.5-flash-lite`. Panggilan ke model pengganti masih perlu diuji. Saat uji berhasil, catat ID model yang diminta, jawaban yang diterima, dan nilai `respons.model_version` jika tersedia.
+
 ---
 
 ## 👥 Tim Pengembang — Kelompok 7
