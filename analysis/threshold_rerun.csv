@@ -1,0 +1,15 @@
+kueri,kelas,chunk,kategori,cosine,ambang,keputusan
+tarif retribusi tempat rekreasi dan sarana olah raga,bisnis,D01-c044,tarif_retribusi,0.7548,0.58,terima
+berapa biaya tiket masuk tempat wisata pantai dan pesisir danau toba,bisnis,D03-c144,rencana_induk,0.6756,0.58,terima
+kamar tidur dan fasilitas toilet tamu,bisnis,D06-c123,standar_layanan,0.7454,0.58,terima
+keamanan dan kenyamanan tempat menginap,bisnis,D06-c209,standar_layanan,0.6377,0.58,terima
+rumus kalkulus turunan dan integral fungsi trigonometri aljabar,OOD,D11-c194,rencana_induk,0.3845,0.58,tolak
+Di mana bisa bermalam?,bisnis,D06-c209,standar_layanan,0.4397,0.58,tolak
+Berapa ongkos masuk?,bisnis,D03-c145,rencana_induk,0.5068,0.58,tolak
+Penginapan yang bersih,bisnis,D06-c066,standar_layanan,0.6528,0.58,terima
+Fasilitas untuk tamu,bisnis,D06-c062,standar_layanan,0.6609,0.58,terima
+Ongkos masuk tempat rekreasi,bisnis,D01-c031,tarif_retribusi,0.609,0.58,terima
+Tempat bermalam untuk keluarga,bisnis,D06-c209,standar_layanan,0.5134,0.58,tolak
+Cara membuat pasta karbonara,OOD,R-0bcce9764bac60408ec5-p4,,0.4575,0.58,tolak
+Orbit planet Saturnus,OOD,D12-c210,statistik,0.5393,0.58,tolak
+Cara menghitung bunga deposito,OOD,D06-c130,standar_layanan,0.473,0.58,tolak

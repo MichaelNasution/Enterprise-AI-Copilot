@@ -16,6 +16,7 @@ dependencies = [
     "numpy>=2.4.6",
     "pandas>=3.0.5",
     "pydantic>=2.13.5",
+    "python-dotenv>=1.2.0",
     "pypdf>=6.21.4",
     "sentence-transformers>=6.2.0",
 ]
@@ -32,7 +33,7 @@ extraPaths = ["."]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests", "test_search.py", "test_solver.py"]
 
 [dependency-groups]
 dev = [

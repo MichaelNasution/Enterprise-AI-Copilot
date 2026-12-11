@@ -1,9 +1,13 @@
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 import chromadb
 from sentence_transformers import SentenceTransformer
+
+
+DEFAULT_THRESHOLD = 0.58
 
 
 class TobaKnowledgeRetriever:
@@ -18,7 +22,7 @@ class TobaKnowledgeRetriever:
         db_path: str = "./data/chroma_db",
         collection_name: str = "toba_knowledge_base",
         model_name: str = "paraphrase-multilingual-MiniLM-L12-v2",
-        threshold: float = 0.20
+        threshold: float = DEFAULT_THRESHOLD
     ):
         self.db_path = db_path
         self.collection_name = collection_name
@@ -130,14 +134,17 @@ class TobaKnowledgeRetriever:
         threshold: Optional[float] = None,
         category: Optional[str] = None,
         source_type: Optional[str] = None,
-        where_filter: Optional[Dict[str, Any]] = None
+        where_filter: Optional[Dict[str, Any]] = None,
+        filter_per_chunk: bool = True,
     ) -> Dict[str, Any]:
         """
         Melakukan pencarian semantik dengan validasi guardrail threshold empiris.
-        Kueri di luar domain dengan kesamaan di bawah threshold akan ditolak.
+        Kueri di luar domain dengan kesamaan di bawah threshold akan ditolak, dan
+        secara default seluruh chunk ekor di bawah ambang disaring agar tidak masuk konteks.
 
         Returns:
-            Dict berisi status ('accepted' / 'rejected'), pesan keterangan, dan hasil pencarian.
+            Dict berisi status ('accepted' / 'rejected'), pesan keterangan, hasil pencarian,
+            serta jumlah chunk di bawah ambang yang tersaring ('filtered_out_count').
         """
         active_threshold = threshold if threshold is not None else self.threshold
         results = self.search(
@@ -153,7 +160,8 @@ class TobaKnowledgeRetriever:
                 "status": "rejected",
                 "message": "Di luar cakupan dokumen korpus",
                 "similarity": 0.0,
-                "results": []
+                "results": [],
+                "filtered_out_count": 0,
             }
 
         top_similarity = results[0]["similarity"]
@@ -167,14 +175,21 @@ class TobaKnowledgeRetriever:
                     f"di bawah ambang batas {active_threshold:.2f})"
                 ),
                 "similarity": top_similarity,
-                "results": []
+                "results": [],
+                "filtered_out_count": len(results),
             }
+
+        if filter_per_chunk:
+            filtered_results = [hit for hit in results if hit["similarity"] >= active_threshold]
+        else:
+            filtered_results = results
 
         return {
             "status": "accepted",
             "message": "Pencarian berhasil",
             "similarity": top_similarity,
-            "results": results
+            "results": filtered_results,
+            "filtered_out_count": len(results) - len(filtered_results),
         }
 
 
@@ -186,7 +201,13 @@ def get_default_retriever() -> TobaKnowledgeRetriever:
     """Mengambil atau menginisialisasi singleton instance TobaKnowledgeRetriever."""
     global _default_retriever
     if _default_retriever is None:
-        _default_retriever = TobaKnowledgeRetriever()
+        threshold = float(os.environ.get("TOBA_RAG_THRESHOLD") or DEFAULT_THRESHOLD)
+        if not -1 <= threshold <= 1:
+            raise ValueError("TOBA_RAG_THRESHOLD harus berada dalam rentang cosine [-1, 1].")
+        _default_retriever = TobaKnowledgeRetriever(
+            db_path=os.environ.get("TOBA_CHROMA_DIR") or "./data/chroma_db",
+            threshold=threshold,
+        )
     return _default_retriever
 
 
@@ -194,7 +215,8 @@ def query_knowledge_base(
     query_text: str,
     top_k: int = 3,
     where_filter: Optional[Dict[str, Any]] = None,
-    threshold: float = 0.20
+    threshold: Optional[float] = None,
+    filter_per_chunk: bool = True,
 ) -> Union[List[Dict[str, Any]], str]:
     """
     Fungsi antarmuka pencarian semantik utama sesuai spesifikasi Fase 4.
@@ -204,6 +226,7 @@ def query_knowledge_base(
         top_k: Jumlah dokumen teratas yang dicari.
         where_filter: Filter metadata ChromaDB (opsional).
         threshold: Ambang batas toleransi penolakan guardrail.
+        filter_per_chunk: Jika True, saring chunk ekor di bawah ambang.
 
     Returns:
         List[Dict]: Daftar dokumen relevan jika lolos guardrail.
@@ -214,7 +237,8 @@ def query_knowledge_base(
         query=query_text,
         top_k=top_k,
         threshold=threshold,
-        where_filter=where_filter
+        where_filter=where_filter,
+        filter_per_chunk=filter_per_chunk,
     )
 
     if guardrail_response["status"] == "rejected":
@@ -304,7 +328,7 @@ if __name__ == "__main__":
 
     # Skenario 2: Kueri luar domain (terblokir guardrail)
     print("\n[Kueri 2 - Out-of-Domain]: 'Rumus fisika gaya gravitasi newton'")
-    hasil_2 = query_knowledge_base("Rumus fisika gaya gravitasi newton", threshold=0.25)
+    hasil_2 = query_knowledge_base("Rumus fisika gaya gravitasi newton")
     print(f"Respons Guardrail: {hasil_2}")
 
     # Skenario 3: Menggunakan filter metadata

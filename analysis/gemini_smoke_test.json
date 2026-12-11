@@ -1,0 +1,28 @@
+{
+  "tested_at_utc": "2026-12-09T08:42:04.872655+00:00",
+  "sdk_package": "google-genai",
+  "sdk_version": "2.24.0",
+  "api_key_source": "GEMINI_API_KEY",
+  "configured_env_model": "gemini-3.5-flash-lite",
+  "probes": [
+    {
+      "requested_model": "gemini-2.5-flash",
+      "status": "error",
+      "latency_ms": 279.11,
+      "error_type": "ClientError",
+      "error_message": "404 NOT_FOUND. {'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_FOUND'}}"
+    },
+    {
+      "requested_model": "gemini-3.5-flash-lite",
+      "status": "ok",
+      "latency_ms": 402.88,
+      "response_text": "SIAP",
+      "actual_model_version": "gemini-3.5-flash-lite",
+      "usage_metadata": {
+        "prompt_token_count": 27,
+        "candidates_token_count": 2,
+        "total_token_count": 29
+      }
+    }
+  ]
+}
