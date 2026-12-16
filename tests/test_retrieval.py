@@ -91,13 +91,14 @@ def test_retriever_guardrail_rejects_out_of_domain(retriever):
     harus ditolak oleh ambang batas (Guardrail Threshold).
     """
     out_of_domain_queries = [
+        "rumus kalkulus turunan dan integral fungsi trigonometri aljabar",
         "rumus fisika gaya gravitasi newton",
         "komputasi kuantum superkonduktor qubit entanglement",
         "rumus fisika medan magnetik hukum ampere"
     ]
 
     for ood_query in out_of_domain_queries:
-        response = retriever.search_with_guardrail(ood_query, top_k=3, threshold=0.25)
+        response = retriever.search_with_guardrail(ood_query, top_k=3)
         assert response["status"] == "rejected", (
             f"Kueri OOD '{ood_query}' harus ditolak (rejected), tapi status: {response['status']}"
         )
@@ -148,3 +149,64 @@ def test_mrr_and_ndcg_calculation():
     assert calculate_mrr(ranked_none, ground_truth) == 0.0
     assert calculate_ndcg_at_k(ranked_none, ground_truth, k=2) == 0.0
 
+
+def test_default_threshold_aligned_to_058(retriever):
+    """Memastikan ambang bawaan retriever dan query_knowledge_base selaras pada 0,58."""
+    from src.retriever import DEFAULT_THRESHOLD, query_knowledge_base
+
+    assert DEFAULT_THRESHOLD == pytest.approx(0.58)
+    assert retriever.threshold == pytest.approx(0.58)
+    assert (
+        query_knowledge_base("rumus kalkulus turunan dan integral fungsi trigonometri aljabar")
+        == "Di luar cakupan dokumen korpus"
+    )
+    assert isinstance(
+        query_knowledge_base("tarif retribusi tempat rekreasi dan sarana olah raga"),
+        list,
+    )
+
+
+def test_guardrail_filters_subthreshold_tail_chunks():
+    """Memastikan chunk ekor di bawah ambang ikut tersaring saat filter_per_chunk=True."""
+    from src.retriever import TobaKnowledgeRetriever
+
+    dummy = TobaKnowledgeRetriever.__new__(TobaKnowledgeRetriever)
+    dummy.threshold = 0.58
+    dummy.search = lambda **kwargs: [
+        {"id": "D01-c044", "document": "objek retribusi", "metadata": {}, "similarity": 0.72, "distance": 0.28},
+        {"id": "D03-c900", "document": "chunk ekor 1", "metadata": {}, "similarity": 0.41, "distance": 0.59},
+        {"id": "D12-c999", "document": "chunk ekor 2", "metadata": {}, "similarity": 0.38, "distance": 0.62},
+    ]
+
+    filtered = dummy.search_with_guardrail("pertanyaan bisnis", top_k=3)
+    assert filtered["status"] == "accepted"
+    assert len(filtered["results"]) == 1
+    assert filtered["results"][0]["id"] == "D01-c044"
+    assert filtered["results"][0]["similarity"] == pytest.approx(0.72)
+    assert filtered["filtered_out_count"] == 2
+
+    unfiltered = dummy.search_with_guardrail("pertanyaan bisnis", top_k=3, filter_per_chunk=False)
+    assert unfiltered["status"] == "accepted"
+    assert len(unfiltered["results"]) == 3
+    assert unfiltered["filtered_out_count"] == 0
+
+
+def test_guardrail_live_query_all_returned_chunks_meet_threshold(retriever):
+    """Memastikan setiap chunk yang dikembalikan pada kueri nyata lolos ambang retriever."""
+    res = retriever.search_with_guardrail("Ongkos masuk tempat rekreasi", top_k=5)
+    assert res["status"] == "accepted"
+    assert len(res["results"]) >= 1
+    assert all(hit["similarity"] >= retriever.threshold for hit in res["results"])
+
+
+
+def test_default_retriever_uses_configured_index_and_threshold(monkeypatch, tmp_path):
+    from unittest.mock import patch
+    from src import retriever
+
+    monkeypatch.setattr(retriever, "_default_retriever", None)
+    monkeypatch.setenv("TOBA_CHROMA_DIR", str(tmp_path))
+    monkeypatch.setenv("TOBA_RAG_THRESHOLD", "0.73")
+    with patch.object(retriever, "TobaKnowledgeRetriever", autospec=True) as constructor:
+        assert retriever.get_default_retriever() is constructor.return_value
+        constructor.assert_called_once_with(db_path=str(tmp_path), threshold=0.73)
