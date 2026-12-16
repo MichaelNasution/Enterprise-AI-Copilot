@@ -1,0 +1,519 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-16T09:01:00.068247+00:00",
+  "node_count": 18,
+  "edge_count": 25,
+  "heuristic_scale_rho": 1.0,
+  "distance_stats": {
+    "osrm_verified_road_edges": 23,
+    "estimated_edges": 2
+  },
+  "sample_validation": {
+    "route": "Parapat -> Bukit_Holbung",
+    "optimal_km": 75.42,
+    "path": [
+      "Parapat",
+      "Tomok",
+      "Pangururan",
+      "Bukit_Sibeabea",
+      "Bukit_Holbung"
+    ],
+    "astar_expanded": 10,
+    "ucs_expanded": 15
+  },
+  "nodes": [
+    {
+      "node_id": "Balige",
+      "display_name": "Balige (Pusat Kota)",
+      "kabupaten": "Toba",
+      "region_group": "Toba Selatan",
+      "lat": 2.3336,
+      "lon": 99.0678,
+      "sqlite_record_id": null,
+      "coordinate_source": "geographic_anchor",
+      "aliases": [
+        "Balige",
+        "Balige (Pusat Kota)",
+        "Kota Balige",
+        "Pusat Kota Balige"
+      ]
+    },
+    {
+      "node_id": "Pantai_Lumban_Bulbul",
+      "display_name": "Pantai Pasir Putih Lumban Bul-bul Balige",
+      "kabupaten": "Toba",
+      "region_group": "Toba Selatan",
+      "lat": 2.34926,
+      "lon": 99.073278,
+      "sqlite_record_id": "9730123eaff5fd42d751",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Pantai_Lumban_Bulbul",
+        "Pantai Lumban Bulbul",
+        "Pantai Pasir Putih Lumban Bul-bul Balige",
+        "Pantai Lumban Bul-bul",
+        "Lumban Bul-bul",
+        "Lumban Bulbul",
+        "Pantai Pasir Putih Lumban Bul-bul"
+      ]
+    },
+    {
+      "node_id": "Bukit_Pahoda",
+      "display_name": "Bukit Pahoda (Balige)",
+      "kabupaten": "Toba",
+      "region_group": "Toba Selatan",
+      "lat": 2.34939,
+      "lon": 99.040284,
+      "sqlite_record_id": "76bad4392165d9c922c3",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Bukit_Pahoda",
+        "Bukit Pahoda",
+        "Bukit Pahoda (Balige)",
+        "Pahoda",
+        "Bukit Pahoda Balige"
+      ]
+    },
+    {
+      "node_id": "Desa_Ulos_Meat",
+      "display_name": "Desa Wisata / Penatapan Meat Balige",
+      "kabupaten": "Toba",
+      "region_group": "Toba Selatan",
+      "lat": 2.337524,
+      "lon": 99.005381,
+      "sqlite_record_id": "5410b836e58a6324f638",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Desa_Ulos_Meat",
+        "Desa Ulos Meat",
+        "Desa Wisata / Penatapan Meat Balige",
+        "Penatapan Meat",
+        "Penatapan Meat Balige",
+        "Meat"
+      ]
+    },
+    {
+      "node_id": "Muara",
+      "display_name": "Muara (Tapanuli Utara)",
+      "kabupaten": "Tapanuli Utara",
+      "region_group": "Toba Selatan",
+      "lat": 2.2167,
+      "lon": 98.9833,
+      "sqlite_record_id": null,
+      "coordinate_source": "geographic_anchor",
+      "aliases": [
+        "Muara",
+        "Muara (Tapanuli Utara)",
+        "Pelabuhan Muara"
+      ]
+    },
+    {
+      "node_id": "Geosite_Sipinsur",
+      "display_name": "Geosite Sipinsur",
+      "kabupaten": "Humbang Hasundutan",
+      "region_group": "Toba Barat Daya",
+      "lat": 2.329359,
+      "lon": 98.88133,
+      "sqlite_record_id": "b552a0fb7f79dbcfcbd5",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Geosite_Sipinsur",
+        "Geosite Sipinsur",
+        "Sipinsur",
+        "Taman Wisata Sipinsur"
+      ]
+    },
+    {
+      "node_id": "Parapat",
+      "display_name": "Parapat (Gerbang Danau Toba)",
+      "kabupaten": "Simalungun",
+      "region_group": "Gerbang Timur",
+      "lat": 2.663597,
+      "lon": 98.942467,
+      "sqlite_record_id": "5990d044cc969c0535c8",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Parapat",
+        "Parapat (Gerbang Danau Toba)",
+        "Kota Parapat"
+      ]
+    },
+    {
+      "node_id": "Ajibata",
+      "display_name": "Pelabuhan Ajibata",
+      "kabupaten": "Toba",
+      "region_group": "Gerbang Timur",
+      "lat": 2.659278,
+      "lon": 98.934804,
+      "sqlite_record_id": "092ff034b103565f06c5",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Ajibata",
+        "Pelabuhan Ajibata"
+      ]
+    },
+    {
+      "node_id": "Tomok",
+      "display_name": "Desa Wisata Tomok",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Timur",
+      "lat": 2.652023,
+      "lon": 98.86098,
+      "sqlite_record_id": "2beec4031d0102e75bf2",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Tomok",
+        "Desa Wisata Tomok",
+        "Desa Wisata Tomok Parsaoran",
+        "Pelabuhan Tomok"
+      ]
+    },
+    {
+      "node_id": "Tuktuk_Siadong",
+      "display_name": "Tuktuk Siadong",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Timur",
+      "lat": 2.670125,
+      "lon": 98.860739,
+      "sqlite_record_id": "71d3b399759a984cfaff",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Tuktuk_Siadong",
+        "Tuktuk Siadong",
+        "Tuktuk",
+        "TukTuk Siadong"
+      ]
+    },
+    {
+      "node_id": "Ambarita",
+      "display_name": "Ambarita (Samosir)",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Timur",
+      "lat": 2.6667,
+      "lon": 98.8333,
+      "sqlite_record_id": null,
+      "coordinate_source": "geographic_anchor",
+      "aliases": [
+        "Ambarita",
+        "Ambarita (Samosir)",
+        "Pelabuhan Ambarita",
+        "Batu Kursi Raja Siallagan"
+      ]
+    },
+    {
+      "node_id": "Simanindo",
+      "display_name": "Simanindo (Museum Huta Bolon)",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Utara",
+      "lat": 2.752495,
+      "lon": 98.744113,
+      "sqlite_record_id": "9911cf87c38b472023e6",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Simanindo",
+        "Simanindo (Museum Huta Bolon)",
+        "Museum Huta Bolon Simanindo"
+      ]
+    },
+    {
+      "node_id": "Kampung_Ulos_Hutaraja",
+      "display_name": "Kampung Ulos Hutaraja",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Barat",
+      "lat": 2.664218,
+      "lon": 98.68907,
+      "sqlite_record_id": "8c929ccd0bbf41a995c4",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Kampung_Ulos_Hutaraja",
+        "Kampung Ulos Hutaraja",
+        "Hutaraja",
+        "Kampung Ulos"
+      ]
+    },
+    {
+      "node_id": "Pangururan",
+      "display_name": "Pangururan (Waterfront City / Aek Rangat)",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Barat",
+      "lat": 2.618962,
+      "lon": 98.675445,
+      "sqlite_record_id": "2c1fd90eafc66b8eecae",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Pangururan",
+        "Pangururan (Waterfront City / Aek Rangat)",
+        "Aek Rangat Pangururan",
+        "Waterfront City Pangururan"
+      ]
+    },
+    {
+      "node_id": "Bukit_Sibeabea",
+      "display_name": "Bukit Sibeabea",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Barat",
+      "lat": 2.550985,
+      "lon": 98.672312,
+      "sqlite_record_id": "cf1eddca1bb135490292",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Bukit_Sibeabea",
+        "Bukit Sibeabea",
+        "Sibeabea",
+        "Patung Yesus Bukit Sibeabea"
+      ]
+    },
+    {
+      "node_id": "Bukit_Holbung",
+      "display_name": "Bukit Holbung",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Selatan",
+      "lat": 2.530534,
+      "lon": 98.697831,
+      "sqlite_record_id": "a2ab6cd8f9238d54ee93",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Bukit_Holbung",
+        "Bukit Holbung",
+        "Holbung",
+        "Bukit Teletubbies Holbung"
+      ]
+    },
+    {
+      "node_id": "Air_Terjun_Efrata",
+      "display_name": "Air Terjun Efrata",
+      "kabupaten": "Samosir",
+      "region_group": "Samosir Barat",
+      "lat": 2.537092,
+      "lon": 98.644952,
+      "sqlite_record_id": "67cffd16fcbb8029fb28",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Air_Terjun_Efrata",
+        "Air Terjun Efrata",
+        "Efrata"
+      ]
+    },
+    {
+      "node_id": "Air_Terjun_Sipisopiso",
+      "display_name": "Air Terjun Sipisopiso (Tongging)",
+      "kabupaten": "Karo",
+      "region_group": "Karo Utara",
+      "lat": 2.916755,
+      "lon": 98.519515,
+      "sqlite_record_id": "f804ab64e7d0b033f2e0",
+      "coordinate_source": "sqlite_operational_db",
+      "aliases": [
+        "Air_Terjun_Sipisopiso",
+        "Air Terjun Sipisopiso",
+        "Air Terjun Sipisopiso (Tongging)",
+        "Air Terjun Sipiso-piso",
+        "Sipisopiso",
+        "Sipiso-piso",
+        "Tongging"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "Balige",
+      "to": "Pantai_Lumban_Bulbul",
+      "distance_km": 3.11,
+      "haversine_km": 1.84,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Balige",
+      "to": "Bukit_Pahoda",
+      "distance_km": 4.26,
+      "haversine_km": 3.53,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Pantai_Lumban_Bulbul",
+      "to": "Bukit_Pahoda",
+      "distance_km": 5.46,
+      "haversine_km": 3.67,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Bukit_Pahoda",
+      "to": "Desa_Ulos_Meat",
+      "distance_km": 6.12,
+      "haversine_km": 4.1,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Desa_Ulos_Meat",
+      "to": "Muara",
+      "distance_km": 18.3,
+      "haversine_km": 13.66,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Muara",
+      "to": "Geosite_Sipinsur",
+      "distance_km": 26.39,
+      "haversine_km": 16.89,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Balige",
+      "to": "Parapat",
+      "distance_km": 58.66,
+      "haversine_km": 39.25,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Desa_Ulos_Meat",
+      "to": "Parapat",
+      "distance_km": 67.64,
+      "haversine_km": 36.93,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Parapat",
+      "to": "Ajibata",
+      "distance_km": 1.62,
+      "haversine_km": 0.98,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Ajibata",
+      "to": "Tomok",
+      "distance_km": 9.23,
+      "haversine_km": 8.24,
+      "mode": "ferry",
+      "distance_verification": "estimated_ferry_crossing"
+    },
+    {
+      "from": "Parapat",
+      "to": "Tomok",
+      "distance_km": 10.24,
+      "haversine_km": 9.14,
+      "mode": "ferry",
+      "distance_verification": "estimated_ferry_crossing"
+    },
+    {
+      "from": "Tomok",
+      "to": "Tuktuk_Siadong",
+      "distance_km": 4.85,
+      "haversine_km": 2.01,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Tuktuk_Siadong",
+      "to": "Ambarita",
+      "distance_km": 6.16,
+      "haversine_km": 3.07,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Tomok",
+      "to": "Ambarita",
+      "distance_km": 5.49,
+      "haversine_km": 3.48,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Ambarita",
+      "to": "Simanindo",
+      "distance_km": 17.64,
+      "haversine_km": 13.75,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Simanindo",
+      "to": "Kampung_Ulos_Hutaraja",
+      "distance_km": 14.49,
+      "haversine_km": 11.56,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Kampung_Ulos_Hutaraja",
+      "to": "Pangururan",
+      "distance_km": 8.56,
+      "haversine_km": 5.25,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Tomok",
+      "to": "Pangururan",
+      "distance_km": 43.32,
+      "haversine_km": 20.93,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Pangururan",
+      "to": "Bukit_Sibeabea",
+      "distance_km": 16.93,
+      "haversine_km": 7.57,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Bukit_Sibeabea",
+      "to": "Bukit_Holbung",
+      "distance_km": 4.93,
+      "haversine_km": 3.63,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Bukit_Sibeabea",
+      "to": "Air_Terjun_Efrata",
+      "distance_km": 4.92,
+      "haversine_km": 3.41,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Bukit_Holbung",
+      "to": "Air_Terjun_Efrata",
+      "distance_km": 8.47,
+      "haversine_km": 5.92,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Air_Terjun_Efrata",
+      "to": "Geosite_Sipinsur",
+      "distance_km": 68.87,
+      "haversine_km": 34.97,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Pangururan",
+      "to": "Air_Terjun_Sipisopiso",
+      "distance_km": 89.95,
+      "haversine_km": 37.37,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    },
+    {
+      "from": "Parapat",
+      "to": "Air_Terjun_Sipisopiso",
+      "distance_km": 80.03,
+      "haversine_km": 54.76,
+      "mode": "road",
+      "distance_verification": "osrm_verified_road"
+    }
+  ]
+}

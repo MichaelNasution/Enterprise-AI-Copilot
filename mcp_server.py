@@ -8,6 +8,7 @@ import math
 import os
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
@@ -31,6 +32,13 @@ from src.build_operational_db import (  # noqa: E402
     SNAPSHOT_DISCLAIMER,
     UMKM_DISCLAIMER,
     normalize_text,
+)
+from src.route_graph import (  # noqa: E402
+    RouteNodeMeta,
+    build_segments_and_provenance,
+    compare_route_algorithms,
+    get_graph_for_mode,
+    resolve_node_alias,
 )
 
 # Pastikan seluruh log diarahkan ke stderr agar stdout tetap khusus untuk JSON-RPC 2.0.
@@ -162,7 +170,11 @@ def _row_richness_key(row: sqlite3.Row) -> tuple[Any, ...]:
     )
 
 
-def _resolve_graph_node(raw_name: str, valid_nodes: list[str]) -> str:
+def _resolve_graph_node(
+    raw_name: str,
+    valid_nodes: list[str],
+    node_meta: dict[str, RouteNodeMeta] | None = None,
+) -> str:
     """Cocokkan nama simpul graf rute Toba secara aman atau lempar ToolError informatif."""
     cleaned = (raw_name or "").strip()
     if not cleaned:
@@ -170,10 +182,9 @@ def _resolve_graph_node(raw_name: str, valid_nodes: list[str]) -> str:
             "Nama simpul graf rute tidak boleh kosong. "
             f"Simpul yang tersedia: {', '.join(valid_nodes)}."
         )
-    norm_input = normalize_text(cleaned)
-    for node in valid_nodes:
-        if normalize_text(node) == norm_input:
-            return node
+    matched = resolve_node_alias(cleaned, valid_nodes, node_meta)
+    if matched is not None:
+        return matched
     raise ToolError(
         f"Simpul '{cleaned}' tidak ditemukan pada graf rute Toba. "
         f"Simpul yang tersedia: {', '.join(valid_nodes)}. Gunakan nama simpul resmi tersebut."
@@ -623,7 +634,12 @@ def optimasi_paket_wisata(
 def hitung_rute_optimal(
     titik_awal: Annotated[
         str,
-        Field(description="Simpul keberangkatan pada graf rute Toba, mis. 'Balige', 'Parapat', 'Muara'."),
+        Field(
+            description=(
+                "Simpul keberangkatan pada graf rute Toba, mis. 'Balige', 'Parapat', 'Muara', "
+                "'Bukit_Holbung', 'Bukit_Pahoda'."
+            )
+        ),
     ],
     daftar_tujuan: Annotated[
         list[str],
@@ -644,54 +660,113 @@ def hitung_rute_optimal(
             description="Algoritma pencarian rute: 'astar' (A* Haversine terskala) atau 'ucs' (Uniform Cost Search).",
         ),
     ] = "astar",
+    mode_graf: Annotated[
+        Literal["auto", "extended", "m1_baseline"],
+        Field(
+            default="auto",
+            description=(
+                "Pilihan graf rute: 'auto' (otomatis memilih baseline M1 bila seluruh simpul ada di 7 simpul awal, "
+                "atau graf diperluas 18 simpul untuk destinasi seperti Bukit Holbung/Sibeabea), "
+                "'extended' (18 simpul Danau Toba dengan koordinat SQLite & jarak OSRM), atau 'm1_baseline' (7 simpul M1)."
+            ),
+        ),
+    ] = "auto",
 ) -> dict[str, Any]:
-    """Hitung rute terpendek multi-destinasi di kawasan Toba menggunakan A* atau UCS (Milestone 1)."""
+    """Hitung rute terpendek multi-destinasi di kawasan Toba menggunakan A* atau UCS (Milestone 1 & 5)."""
     if batas_jarak_km < 1.0:
         raise ToolError("batas_jarak_km minimal bernilai 1.0 kilometer.")
     if not daftar_tujuan or len(daftar_tujuan) > 5:
         raise ToolError("daftar_tujuan wajib memuat 1 sampai 5 simpul destinasi tujuan.")
 
-    graph = build_toba_graph()
+    selected_mode: Literal["extended", "m1_baseline"]
+    if mode_graf == "m1_baseline":
+        selected_mode = "m1_baseline"
+    elif mode_graf == "extended":
+        selected_mode = "extended"
+    else:
+        m1_graph, m1_meta, _ = get_graph_for_mode("m1_baseline")
+        m1_nodes = sorted(m1_graph.coordinates.keys())
+        all_raw = [titik_awal, *daftar_tujuan]
+        all_in_m1 = all(resolve_node_alias(name, m1_nodes, m1_meta) is not None for name in all_raw)
+        selected_mode = "m1_baseline" if all_in_m1 else "extended"
+
+    graph, node_meta, edge_meta = get_graph_for_mode(selected_mode)
     valid_nodes = sorted(graph.coordinates.keys())
 
-    start_node = _resolve_graph_node(titik_awal, valid_nodes)
+    start_node = _resolve_graph_node(titik_awal, valid_nodes, node_meta)
     targets: list[str] = []
     for raw_target in daftar_tujuan:
-        resolved_target = _resolve_graph_node(raw_target, valid_nodes)
+        resolved_target = _resolve_graph_node(raw_target, valid_nodes, node_meta)
         if resolved_target not in targets:
             targets.append(resolved_target)
 
     search_fn = a_star_search if algoritma == "astar" else uniform_cost_search
+    t0 = time.perf_counter()
     result = search_fn(graph, start_node, targets, float(batas_jarak_km))
+    compute_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    comparison = compare_route_algorithms(graph, start_node, targets, float(batas_jarak_km))
+
+    source_note = (
+        "Perhitungan rute menggunakan algoritma A*/UCS internal (Milestone 1) pada graf diperluas "
+        "18 simpul Danau Toba (koordinat SQLite + jarak jalan OSRM dibekukan lokal & estimasi feri)."
+        if selected_mode == "extended"
+        else "Perhitungan menggunakan graf contoh kawasan Danau Toba pada search.py (Milestone 1)."
+    )
 
     if result is None:
         return {
             "status": "infeasible",
+            "mode_graf_dipakai": selected_mode,
             "algoritma": algoritma,
             "titik_awal": start_node,
             "daftar_tujuan": targets,
             "batas_jarak_km": batas_jarak_km,
+            "waktu_komputasi_ms": compute_ms,
+            "perbandingan_algoritma": comparison,
             "pesan": (
                 f"Tidak ditemukan rute mengunjungi {', '.join(targets)} dari {start_node} "
-                f"dalam batas jarak {batas_jarak_km:.1f} km pada graf contoh Toba."
+                f"dalam batas jarak {batas_jarak_km:.1f} km pada graf {selected_mode}."
             ),
-            "catatan_sumber": "Perhitungan menggunakan graf contoh kawasan Danau Toba pada search.py (Milestone 1).",
+            "catatan_sumber": source_note,
         }
 
     total_km = round(result.g_cost, 2)
+    path_coords = []
+    for nid in result.path:
+        meta = node_meta.get(nid)
+        lat, lon = graph.coordinates[nid]
+        path_coords.append(
+            {
+                "node": nid,
+                "display_name": meta.display_name if meta else nid.replace("_", " "),
+                "kabupaten": meta.kabupaten if meta else "Danau Toba",
+                "lat": float(lat),
+                "lon": float(lon),
+                "sqlite_record_id": meta.sqlite_record_id if meta else None,
+            }
+        )
+
+    segments, distance_summary = build_segments_and_provenance(result.path, edge_meta)
+
     return {
         "status": "ok",
+        "mode_graf_dipakai": selected_mode,
         "algoritma": algoritma,
         "titik_awal": start_node,
         "daftar_tujuan": targets,
         "lintasan": list(result.path),
         "lintasan_teks": reconstruct_path_str(result.path),
+        "lintasan_koordinat": path_coords,
+        "segmen": segments,
+        "ringkasan_sumber_jarak": distance_summary,
         "total_jarak_km": total_km,
         "batas_jarak_km": batas_jarak_km,
         "sisa_batas_km": round(float(batas_jarak_km) - total_km, 2),
         "node_terekspansi": result.expanded,
+        "waktu_komputasi_ms": compute_ms,
         "skala_heuristik_rho": round(graph.min_edge_to_haversine_ratio(), 4),
-        "catatan_sumber": "Perhitungan menggunakan graf contoh kawasan Danau Toba pada search.py (Milestone 1).",
+        "perbandingan_algoritma": comparison,
+        "catatan_sumber": source_note,
     }
 
 

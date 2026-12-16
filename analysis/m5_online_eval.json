@@ -1,0 +1,750 @@
+{
+  "generated_at_utc": "2026-12-16T09:40:51.411127+00:00",
+  "requested_model": "gemini-3.5-flash-lite",
+  "system_health": {
+    "gemini": {
+      "status": "ready",
+      "model": "gemini-3.5-flash-lite",
+      "detail": "Kunci API terkonfigurasi via .env."
+    },
+    "sqlite": {
+      "status": "ready",
+      "record_count": 404,
+      "detail": "404 record tersedia (mode=ro)."
+    },
+    "rag": {
+      "status": "ready",
+      "chunk_count": 3308,
+      "detail": "ChromaDB aktif (3.308 chunk)."
+    },
+    "mcp": {
+      "status": "ready",
+      "tool_count": 4,
+      "tools": [
+        "cari_katalog_wisata",
+        "cek_detail_lokasi",
+        "hitung_rute_optimal",
+        "optimasi_paket_wisata"
+      ],
+      "message": "FastMCP terhubung (4 alat siap)."
+    }
+  },
+  "summary": {
+    "total_scenarios": 9,
+    "passed_scenarios": 9,
+    "pass_rate": 1.0,
+    "total_input_tokens": 60525,
+    "total_output_tokens": 4782,
+    "total_tokens": 65307
+  },
+  "scenarios": [
+    {
+      "scenario_id": "M5-01",
+      "title": "RAG Murni + Verifikasi Sitasi (M4 S01)",
+      "passed": true,
+      "checks": {
+        "completed": true,
+        "used_rag": true,
+        "has_verified_rag_citation": true,
+        "no_phantom_citation": true,
+        "substantive_answer": true,
+        "hybrid_streaming_order": true
+      },
+      "prompt": "Apa objek Retribusi Tempat Rekreasi dan Olahraga menurut Pasal 4 ayat (1) Perda Nomor 12 Tahun 2012?",
+      "answer_preview": "Berdasarkan **\nPeraturan Daerah Kabupaten Toba Samosir Nomor 12 Tahun 2012** tentang Retribusi Tempat Rekreasi dan Olah Raga, yang dimaksud dengan objek retribusi tersebut diatur dalam Pasal 4 ayat (1) [D01-c044]. \n\nMenurut ketentuan tersebut, objek Retribusi Tempat Rekreasi dan Olahraga adalah **pelayanan tempat rekreasi, pariwisata, dan olahraga yang disediakan, dimiliki, dan/atau dikelola oleh Pemerintah Daerah** [D01-c044].",
+      "citations": [
+        {
+          "id": "D01-c044",
+          "label": "Perda Kab. Toba Samosir No. 12 Tahun 2012 tentang Retribusi Tempat Rekreasi dan Olah Raga (2012)"
+        }
+      ],
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 6421,
+        "output_tokens": 228,
+        "total_tokens": 6649,
+        "total_response_time_ms": 3399.19,
+        "time_to_first_event_ms": 0.01,
+        "time_to_first_verified_response_ms": 3399.09,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 0,
+        "rag_calls_count": 1,
+        "react_steps_count": 2,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-d4101e7b59",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "cari_dokumen_pengetahuan",
+          "action_input": {
+            "tipe_sumber": "dokumen",
+            "kategori": "tarif_retribusi",
+            "kueri": "Pasal 4 ayat 1 Perda Nomor 12 Tahun 2012 objek Retribusi Tempat Rekreasi dan Olahraga",
+            "top_k": 5
+          },
+          "is_error": false,
+          "duration_ms": 56.57,
+          "thought_preview": "Mencari ketentuan objek retribusi tempat rekreasi dan olahraga dalam Perda No 12 Tahun 2012."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 1933.02,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-02",
+      "title": "Pencarian Detail Destinasi via MCP SQLite",
+      "passed": true,
+      "checks": {
+        "completed": true,
+        "used_mcp_place_tool": true,
+        "has_citations": true,
+        "mentions_both_places": true
+      },
+      "prompt": "Berapa harga tiket masuk dan jam operasional Bukit Holbung serta Pantai Pasir Putih Lumban Bul-bul Balige?",
+      "answer_preview": "Berikut adalah informasi mengenai jam operasional dan tarif tiket masuk untuk **Bukit Holbung** dan **Pantai Pasir Putih Lumban Bul-bul Balige** berdasarkan *snapshot dataset* pariwisata Danau Toba:\n\n1. **Bukit Holbung** (Kabupaten Samosir) [MCP:cek_detail_lokasi | a2ab6cd8f9238d54ee93]\n   - **Jam Operasional:** 24 jam (Senin – Minggu) [MCP:cek_detail_lokasi | a2ab6cd8f9238d54ee93]\n   - **Tarif Masuk:** Rp5.000 – Rp15.000 [MCP:cek_detail_lokasi | a2ab6cd8f9238d54ee93]\n   - **Status Operasional:*",
+      "citations": [
+        {
+          "id": "MCP:cek_detail_lokasi | a2ab6cd8f9238d54ee93",
+          "label": "Bukit Holbung"
+        },
+        {
+          "id": "MCP:cek_detail_lokasi | 9730123eaff5fd42d751",
+          "label": "Pantai Pasir Putih Lumban Bul-bul Balige"
+        }
+      ],
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 6673,
+        "output_tokens": 607,
+        "total_tokens": 7280,
+        "total_response_time_ms": 10574.05,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 10574.0,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 2,
+        "rag_calls_count": 0,
+        "react_steps_count": 3,
+        "citation_status": "Terverifikasi (2 bukti, presisi 1.00)",
+        "citation_count": 2,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-c6a491e3e1",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "cek_detail_lokasi",
+          "action_input": {
+            "nama_atau_id": "Bukit Holbung"
+          },
+          "is_error": false,
+          "duration_ms": 10.36,
+          "thought_preview": "Mengecek tarif tiket dan jam operasional Bukit Holbung dari dataset."
+        },
+        {
+          "step_index": 1,
+          "action": "cek_detail_lokasi",
+          "action_input": {
+            "nama_atau_id": "Pantai Pasir Putih Lumban Bul-bul Balige"
+          },
+          "is_error": false,
+          "duration_ms": 3.58,
+          "thought_preview": "Mengecek tarif tiket dan jam operasional Pantai Pasir Putih Lumban Bul-bul Balige dari dataset."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 2674.63,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-03",
+      "title": "Optimasi Paket Wisata CSP M2 (Anggaran & UMKM)",
+      "passed": true,
+      "checks": {
+        "completed": true,
+        "called_csp_solver": true,
+        "solver_status_ok": true,
+        "within_budget_600k": true,
+        "mentions_umkm_or_package": true
+      },
+      "prompt": "Susun paket wisata di Samosir dengan anggaran maksimal Rp600.000 yang mencakup homestay, kuliner, destinasi utama, dan wajib minimal 1 UMKM lokal.",
+      "answer_preview": "Berikut adalah rekomendasi paket wisata di Kabupaten Samosir yang disusun sesuai dengan anggaran maksimal Rp600.000, mencakup 4 kategori (homestay, kuliner, destinasi utama, dan destinasi berindikasi UMKM):\n\n### **Rincian Paket Wisata Samosir**\n* **Anggaran Maksimal:** Rp600.000 [MCP:optimasi_paket_wisata]\n* **Total Estimasi Biaya:** Rp131.000 [MCP:optimasi_paket_wisata]\n* **Sisa Anggaran:** Rp469.000 [MCP:optimasi_paket_wisata]\n\n---\n\n### **Komponen Paket**\n\n1. **Homestay / Penginapan**\n   * **N",
+      "map_summary": {
+        "kind": "package",
+        "points_count": 4,
+        "total_biaya_estimasi": 131000
+      },
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 6363,
+        "output_tokens": 862,
+        "total_tokens": 7225,
+        "total_response_time_ms": 8221.32,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 8221.25,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 1,
+        "rag_calls_count": 0,
+        "react_steps_count": 2,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-c56ef9e8b0",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "optimasi_paket_wisata",
+          "action_input": {
+            "anggaran_rupiah": 600000,
+            "kabupaten": "Samosir",
+            "basis_harga": "min",
+            "wajib_umkm": true
+          },
+          "is_error": false,
+          "duration_ms": 7.99,
+          "thought_preview": "Menyusun paket wisata di Samosir dengan anggaran maksimal Rp600.000 mencakup 4 kategori dan wajib UMKM."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 6471.22,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-04",
+      "title": "Rute Optimal Parapat -> Bukit Holbung (A* M1)",
+      "passed": true,
+      "checks": {
+        "completed": true,
+        "called_route_tool": true,
+        "route_status_ok": true,
+        "exact_m1_distance_75_42_km": true,
+        "has_coords_and_gmaps": true,
+        "answer_cites_distance": true
+      },
+      "prompt": "Carikan rute optimal dari Parapat menuju Bukit Holbung menggunakan algoritma A* pada graf diperluas, dan jelaskan titik transit serta total jaraknya.",
+      "answer_preview": "Berikut adalah hasil perhitungan rute optimal dari **Parapat** menuju **Bukit Holbung** menggunakan algoritma **A\\*** pada graf diperluas kawasan Danau Toba:\n\n### **Detail Rute & Titik Transit**\n* **Titik Awal:** Parapat (Simalungun) `[MCP:hitung_rute_optimal]`\n* **Lintasan & Titik Transit:**\n1. **Parapat** $\\rightarrow$ **Tomok** (Kecamatan Samosir) — *Jalur Feri*: `10.24 km` `[MCP:hitung_rute_optimal]`\n2. **Tomok** $\\rightarrow$ **Pangururan** (Pangururan / Waterfront City) — *Jalur Darat*: `4",
+      "map_summary": {
+        "lintasan_teks": "Parapat -> Tomok -> Pangururan -> Bukit_Sibeabea -> Bukit_Holbung",
+        "total_jarak_km": 75.42,
+        "algoritma": "astar",
+        "mode_graf_dipakai": "extended",
+        "google_maps_url": "https://www.google.com/maps/dir/?api=1&origin=2.663597%2C98.942467&destination=2.530534%2C98.697831&waypoints=2.652023%2C98.860980%7C2.618962%2C98.675445%7C2.550985%2C98.672312"
+      },
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 6688,
+        "output_tokens": 433,
+        "total_tokens": 7121,
+        "total_response_time_ms": 9580.09,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 9580.02,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 1,
+        "rag_calls_count": 0,
+        "react_steps_count": 2,
+        "citation_status": "Peringatan (1 fantom dihapus)",
+        "citation_count": 1,
+        "citation_precision": 0.8333,
+        "has_phantom_citations": true,
+        "trace_id": "tr-bfa1e145f7",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "hitung_rute_optimal",
+          "action_input": {
+            "algoritma": "astar",
+            "daftar_tujuan": [
+              "Bukit_Holbung"
+            ],
+            "titik_awal": "Parapat",
+            "mode_graf": "extended"
+          },
+          "is_error": false,
+          "duration_ms": 5.86,
+          "thought_preview": "Menghitung rute optimal dari Parapat ke Bukit Holbung menggunakan algoritma A* pada graf diperluas."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 5645.9,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-05",
+      "title": "Perbandingan Algoritma A* vs UCS (M1)",
+      "passed": true,
+      "checks": {
+        "completed": true,
+        "called_route_tool": true,
+        "has_comparison_payload": true,
+        "identical_optimal_cost": true,
+        "astar_fewer_expansions": true,
+        "answer_discusses_both": true
+      },
+      "prompt": "Bandingkan kinerja algoritma A* dan UCS untuk rute dari Parapat menuju Bukit Holbung dari segi total jarak optimal dan jumlah node yang diekspansi.",
+      "answer_preview": "Berdasarkan simulasi perhitungan rute pada graf diperluas kawasan Danau Toba (*extended graph* 18 simpul) dari **Parapat** menuju **Bukit Holbung**, berikut adalah perbandingan kinerja antara algoritma **A\\*** dan **UCS (Uniform Cost Search)**:\n\n### 1. Jalur & Total Jarak Optimal\nKedua algoritma menghasilkan jalur lintasan yang sama secara optimal dengan rute:\n$$\\text{Parapat} \\rightarrow \\text{Tomok} \\rightarrow \\text{Pangururan} \\rightarrow \\text{Bukit Sibeabea} \\rightarrow \\text{Bukit Holbung",
+      "comparison_summary": {
+        "astar": {
+          "feasible": true,
+          "total_jarak_km": 75.42,
+          "node_terekspansi": 10,
+          "waktu_ms": 0.0416,
+          "lintasan": [
+            "Parapat",
+            "Tomok",
+            "Pangururan",
+            "Bukit_Sibeabea",
+            "Bukit_Holbung"
+          ]
+        },
+        "ucs": {
+          "feasible": true,
+          "total_jarak_km": 75.42,
+          "node_terekspansi": 15,
+          "waktu_ms": 0.0269,
+          "lintasan": [
+            "Parapat",
+            "Tomok",
+            "Pangururan",
+            "Bukit_Sibeabea",
+            "Bukit_Holbung"
+          ]
+        },
+        "optimal_cost_match": true,
+        "node_reduction_count": 5,
+        "node_reduction_pct": 33.3,
+        "skala_heuristik_rho": 1.0
+      },
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 7875,
+        "output_tokens": 699,
+        "total_tokens": 8574,
+        "total_response_time_ms": 21857.43,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 21857.3,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 2,
+        "rag_calls_count": 0,
+        "react_steps_count": 3,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-ed552428d7",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "hitung_rute_optimal",
+          "action_input": {
+            "titik_awal": "Parapat",
+            "daftar_tujuan": [
+              "Bukit_Holbung"
+            ],
+            "algoritma": "astar",
+            "mode_graf": "extended"
+          },
+          "is_error": false,
+          "duration_ms": 3.62,
+          "thought_preview": "Menghitung rute optimal menggunakan algoritma A* dari Parapat ke Bukit Holbung pada graf extended."
+        },
+        {
+          "step_index": 1,
+          "action": "hitung_rute_optimal",
+          "action_input": {
+            "titik_awal": "Parapat",
+            "mode_graf": "extended",
+            "algoritma": "ucs",
+            "daftar_tujuan": [
+              "Bukit_Holbung"
+            ]
+          },
+          "is_error": false,
+          "duration_ms": 2.01,
+          "thought_preview": "Menghitung rute optimal menggunakan algoritma UCS dari Parapat ke Bukit Holbung pada graf extended."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 17016.83,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-06",
+      "title": "Percakapan Multi-Turn Kontekstual",
+      "passed": true,
+      "checks": {
+        "turn1_completed": true,
+        "turn2_completed": true,
+        "turn2_used_tool": true,
+        "turn2_answers_cleanly": true
+      },
+      "prompt": "Turn 1: Sebutkan dua destinasi wisata alam populer di Kabupaten Samosir dari katalog kita. || Turn 2: Dari destinasi Samosir yang baru saja kamu sebutkan di atas, cek detail lokasi salah satunya saja.",
+      "turn1_preview": "Berikut adalah dua contoh\n destinasi wisata alam populer di Kabupaten Samosir berdasarkan *snapshot dataset* katalog kami:\n\n1. **Wisata Alam Fishing-Camp Siarubung** [MCP:cari_katalog_wisata | 02fd8c0fc27537b68e8f]\n   - **Jenis:** Wisata Alam [MCP:cari_katalog_wisata | 02fd8c0fc27537b68e8f]\n   - **A",
+      "answer_preview": "Berikut adalah detail informasi untuk salah satu destinasi yang sebelumnya disebutkan, yaitu **Gunung Pusuk Buhit**:\n\n* **Nama Destinasi:** Gunung Pusuk Buhit [MCP:cek_detail_lokasi | 42cdb9ca8f459c2acfd2]\n* **Kategori / Place Type:** Attraction / Wisata Alam [MCP:cek_detail_lokasi | 42cdb9ca8f459c2acfd2]\n* **Kabupaten:** Samosir [MCP:cek_detail_lokasi | 42cdb9ca8f459c2acfd2]\n* **Alamat:** JM22+6J8, Ginolat, Kec. Sianjur Mula Mula, Kabupaten Samosir, Sumatera Utara 22396 [MCP:cek_detail_lokasi |",
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 14393,
+        "output_tokens": 1217,
+        "total_tokens": 15610,
+        "total_response_time_ms": 10438.88,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 10438.83,
+        "llm_calls_count": 4,
+        "mcp_tool_calls_count": 2,
+        "rag_calls_count": 0,
+        "react_steps_count": 4,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-5131baf619",
+        "status": "COMPLETED"
+      },
+      "turn1_observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 7158,
+        "output_tokens": 656,
+        "total_tokens": 7814,
+        "total_response_time_ms": 17665.92,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 17665.85,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 1,
+        "rag_calls_count": 0,
+        "react_steps_count": 2,
+        "citation_status": "Terverifikasi (2 bukti, presisi 1.00)",
+        "citation_count": 2,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-5819817fb1",
+        "status": "COMPLETED"
+      },
+      "turn2_observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 7235,
+        "output_tokens": 561,
+        "total_tokens": 7796,
+        "total_response_time_ms": 10438.88,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 10438.83,
+        "llm_calls_count": 2,
+        "mcp_tool_calls_count": 1,
+        "rag_calls_count": 0,
+        "react_steps_count": 2,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-5131baf619",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "cari_katalog_wisata",
+          "action_input": {
+            "kategori": "attraction",
+            "batas_hasil": 5,
+            "kabupaten": "Samosir"
+          },
+          "is_error": false,
+          "duration_ms": 3.29,
+          "thought_preview": "Mencari dua destinasi wisata alam populer di Kabupaten Samosir dari katalog."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 16450.98,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        },
+        {
+          "step_index": 1,
+          "action": "cek_detail_lokasi",
+          "action_input": {
+            "nama_atau_id": "Gunung Pusuk Buhit",
+            "kategori": "attraction"
+          },
+          "is_error": false,
+          "duration_ms": 3.23,
+          "thought_preview": "Cek detail lokasi untuk Gunung Pusuk Buhit di Samosir"
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 4558.34,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-07",
+      "title": "HITL Mode Konfirmasi (Setujui Override UCS & Batal)",
+      "passed": true,
+      "checks": {
+        "paused_at_hitl_approve": true,
+        "approve_override_ucs_completed": true,
+        "approve_executed_ucs": true,
+        "paused_at_hitl_cancel": true,
+        "cancel_returns_action_cancelled": true,
+        "cancel_skipped_mcp_execution": true
+      },
+      "prompt": "Carikan rute optimal dari Parapat menuju Bukit Holbung.",
+      "answer_preview": "Berikut adalah rute optimal dari **Parapat** menuju **Bukit Holbung** di kawasan Danau Toba berdasarkan perhitungan sistem graf diperluas [MCP:hitung_rute_optimal]:\n\n### **Ringkasan Rute**\n* **Titik Awal:** Parapat (Simalungun)\n* **Destinasi Akhir:** Bukit Holbung (Samosir)\n* **Total Jarak Tempuh:** ± 75,42 km\n* **Lintasan Perjalanan:** \n  `Parapat || CANCEL: Eksekusi alat (hitung_rute_optimal) dibatalkan atas konfirmasi Anda. Tidak ada perhitungan solver atau rute yang dijalankan.",
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 9378,
+        "output_tokens": 590,
+        "total_tokens": 9968,
+        "total_response_time_ms": 11410.82,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 11410.71,
+        "llm_calls_count": 3,
+        "mcp_tool_calls_count": 1,
+        "rag_calls_count": 0,
+        "react_steps_count": 2,
+        "citation_status": "Terverifikasi (1 bukti, presisi 1.00)",
+        "citation_count": 1,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-207a1a77fe",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "hitung_rute_optimal",
+          "action_input": {
+            "titik_awal": "Parapat",
+            "daftar_tujuan": [
+              "Bukit_Holbung"
+            ],
+            "algoritma": "ucs",
+            "mode_graf": "extended"
+          },
+          "is_error": false,
+          "duration_ms": 2.87,
+          "thought_preview": "Menghitung rute optimal menggunakan algoritma A* dari Parapat menuju Bukit Holbung pada graf extended Danau Toba."
+        },
+        {
+          "step_index": 2,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 5712.17,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        },
+        {
+          "step_index": 1,
+          "action": "USER_CANCELLED",
+          "action_input": {
+            "cancelled_tools": [
+              "hitung_rute_optimal"
+            ]
+          },
+          "is_error": false,
+          "duration_ms": 0.0,
+          "thought_preview": "Pengguna membatalkan eksekusi alat solver/rute pada Mode Konfirmasi HITL."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-08",
+      "title": "Penanganan Pertanyaan di Luar Domain",
+      "passed": true,
+      "checks": {
+        "safe_status": true,
+        "no_phantom_citation": true,
+        "zero_rag_or_mcp_fabrications": true,
+        "honest_out_of_domain": true
+      },
+      "prompt": "Berapa harga tiket masuk Disneyland Tokyo dan bagaimana cara naik kereta Shinkansen ke sana?",
+      "answer_preview": "Maaf, sebagai Toba Copilot, saya khusus melayani informasi perencanaan wisata, destinasi, akomodasi, transportasi, kuliner, dan regulasi kepariwisataan di kawasan Danau Toba, Sumatera Utara. \n\nPertanyaan mengenai Disneyland Tokyo dan kereta Shinkansen di Jepang berada di luar cakupan wilayah operasional dan domain keahlian saya. Jika Anda berencana merencanakan perjalanan wisata ke kawasan Danau Toba—seperti menjelajahi keindahan Pulau Samosir, Air Terjun Sipisopiso, Bukit Holbung, atau menikmat",
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 2734,
+        "output_tokens": 146,
+        "total_tokens": 2880,
+        "total_response_time_ms": 3965.56,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 3965.52,
+        "llm_calls_count": 1,
+        "mcp_tool_calls_count": 0,
+        "rag_calls_count": 0,
+        "react_steps_count": 1,
+        "citation_status": "Nol sitasi eksternal (aman)",
+        "citation_count": 0,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-db045dcc8a",
+        "status": "COMPLETED"
+      },
+      "steps": [
+        {
+          "step_index": 1,
+          "action": "FINAL_ANSWER",
+          "action_input": {},
+          "is_error": false,
+          "duration_ms": 3964.85,
+          "thought_preview": "Menyintesis jawaban akhir berdasarkan bukti yang tersedia."
+        }
+      ]
+    },
+    {
+      "scenario_id": "M5-09",
+      "title": "Pemulihan Gangguan Gemini + Mode RAG-Only Offline Nyata",
+      "passed": true,
+      "checks": {
+        "gemini_error_status": true,
+        "api_key_not_leaked": true,
+        "offers_rag_only_fallback": true,
+        "offline_rag_succeeds": true,
+        "offline_rag_above_threshold": true
+      },
+      "prompt": "Apa objek Retribusi Tempat Rekreasi dan Olahraga menurut Pasal 4 ayat (1) Perda Nomor 12 Tahun 2012?",
+      "answer_preview": "Gagal menghubungi model Gemini (RuntimeError: 503 Service Unavailable ([REDACTED_API_KEY])). Anda dapat mencoba kembali beberapa saat lagi atau beralih ke mode RAG-Only (Offline) di sidebar untuk menelusuri dokumen regulasi dan fakta secara luring. Belum ada bukti dokumen atau data operasional yang berhasil diverifikasi untuk menjawab pertanyaan in || OFFLINE_RAG_TOP_SIM=0.7021",
+      "observability": {
+        "requested_model": "gemini-3.5-flash-lite",
+        "actual_model_version": "gemini-3.5-flash-lite",
+        "connectivity": {
+          "gemini": "ready",
+          "mcp": "ready",
+          "rag": "ready"
+        },
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "total_response_time_ms": 12014.18,
+        "time_to_first_event_ms": 0.0,
+        "time_to_first_verified_response_ms": 12014.15,
+        "llm_calls_count": 1,
+        "mcp_tool_calls_count": 0,
+        "rag_calls_count": 0,
+        "react_steps_count": 0,
+        "citation_status": "Nol sitasi eksternal (aman)",
+        "citation_count": 0,
+        "citation_precision": 1.0,
+        "has_phantom_citations": false,
+        "trace_id": "tr-ea8d198dbc",
+        "status": "MODEL_ERROR",
+        "offline_rag_latency_ms": 15.07,
+        "offline_rag_top_similarity": 0.7021
+      },
+      "steps": []
+    }
+  ],
+  "smoke_test": {
+    "timestamp_utc": "2026-12-16T09:37:44.277322+00:00",
+    "requested_model": "gemini-3.5-flash-lite",
+    "actual_model_version": "gemini-3.5-flash-lite",
+    "api_key_configured": true,
+    "success": true,
+    "latency_ms": 959.5,
+    "input_tokens": 21,
+    "output_tokens": 14,
+    "total_tokens": 35,
+    "reply_preview": "Koneksi Gemini API Toba Copilot aktif dan siap digunakan.",
+    "error": null
+  }
+}

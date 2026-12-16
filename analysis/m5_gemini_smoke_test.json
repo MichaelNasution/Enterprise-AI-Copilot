@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2026-12-16T09:37:44.277322+00:00",
+  "requested_model": "gemini-3.5-flash-lite",
+  "actual_model_version": "gemini-3.5-flash-lite",
+  "api_key_configured": true,
+  "success": true,
+  "latency_ms": 959.5,
+  "input_tokens": 21,
+  "output_tokens": 14,
+  "total_tokens": 35,
+  "reply_preview": "Koneksi Gemini API Toba Copilot aktif dan siap digunakan.",
+  "error": null
+}
