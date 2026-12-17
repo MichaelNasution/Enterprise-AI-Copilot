@@ -11,9 +11,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
+import polyline
+
 from search import TobaGraph, a_star_search, build_toba_graph, uniform_cost_search
 from src.build_operational_db import normalize_text
-from src.build_route_graph import DEFAULT_ROUTE_GRAPH_PATH, _haversine_km
+from src.build_route_graph import DEFAULT_ROUTE_GRAPH_PATH, _haversine_km, valid_road_geometry
 
 
 GraphMode = Literal["extended", "m1_baseline"]
@@ -54,6 +56,7 @@ class RouteEdgeMeta:
     haversine_km: float
     mode: str
     distance_verification: str
+    road_points: tuple[tuple[float, float], ...] = ()
 
 
 @lru_cache(maxsize=4)
@@ -83,6 +86,7 @@ def _load_extended_cached(
             aliases=tuple(str(a) for a in (item.get("aliases") or [nid, nid.replace("_", " ")])),
         )
 
+    directed = payload.get("directed", False)
     for edge in payload.get("edges", []):
         src = str(edge["from"])
         dst = str(edge["to"])
@@ -90,7 +94,16 @@ def _load_extended_cached(
         hav_km = float(edge.get("haversine_km") or dist_km)
         mode = str(edge.get("mode") or "road")
         verif = str(edge.get("distance_verification") or "estimated_haversine_scaled")
-        graph.add_edge(src, dst, dist_km, bidirectional=True)
+        points = []
+        encoded = edge.get("polyline6")
+        if mode == "road" and verif == "osrm_verified_road" and isinstance(encoded, str):
+            try:
+                decoded = polyline.decode(encoded, precision=6)
+                if valid_road_geometry(decoded, graph.coordinates[src], graph.coordinates[dst], dist_km):
+                    points = decoded
+            except (IndexError, ValueError, TypeError, OverflowError):
+                pass  # Data geometri rusak. Tetap tampilkan pin dan jarak.
+        graph.add_edge(src, dst, dist_km, bidirectional=not directed)
         edge_meta[(src, dst)] = RouteEdgeMeta(
             src=src,
             dst=dst,
@@ -98,15 +111,10 @@ def _load_extended_cached(
             haversine_km=hav_km,
             mode=mode,
             distance_verification=verif,
+            road_points=tuple(points),
         )
-        edge_meta[(dst, src)] = RouteEdgeMeta(
-            src=dst,
-            dst=src,
-            distance_km=dist_km,
-            haversine_km=hav_km,
-            mode=mode,
-            distance_verification=verif,
-        )
+        if not directed:  # Graf v1 hanya menyimpan jarak dua arah.
+            edge_meta[(dst, src)] = RouteEdgeMeta(dst, src, dist_km, hav_km, mode, verif)
 
     return graph, node_meta, edge_meta
 
@@ -312,6 +320,7 @@ def build_segments_and_provenance(
                 "distance_km": dist_km,
                 "mode": meta.mode,
                 "distance_verification": verif,
+                "geometri_jalan_tersedia": bool(meta.road_points),
             }
         )
 

@@ -20,6 +20,7 @@ dependencies = [
     "pypdf>=6.21.4",
     "sentence-transformers>=6.2.0",
     "folium>=1.0.0",
+    "polyline>=2.0.5",
 ]
 
 [project.scripts]

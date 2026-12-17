@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import html
+import json
 import socket
 from types import SimpleNamespace
 from typing import Any
@@ -29,10 +31,13 @@ from src.stats_viz import (
     load_operational_stats,
 )
 from src.ui_helpers import (
+    build_activity_message,
     compact_session_history,
     default_session_metrics,
+    format_answer_for_display,
     format_enterprise_response,
     render_citations_html,
+    render_header_status_badge,
     render_observability_html,
     render_thought_trace_md,
     sanitize_ui_error,
@@ -195,6 +200,92 @@ def test_ui_helpers_format_enterprise_response_and_edge_cases():
     assert "### Sumber Rujukan" not in ws_only
 
 
+def test_ui_helpers_chat_first_formatting_and_activity():
+    cites = [
+        EvidenceRecord(
+            citation_id="MCP:hitung_rute_optimal",
+            source_kind="mcp_tool",
+            label="Rute Optimal <script>alert(1)</script>",
+            excerpt="Parapat ke Bukit Holbung",
+        ),
+        EvidenceRecord(
+            citation_id="perpres_81_2014_c01",
+            source_kind="rag_document",
+            label="Perpres 81/2014",
+            excerpt="Kawasan Strategis Pariwisata Danau Toba",
+        ),
+    ]
+    raw = (
+        "Jarak $\\pm$ 75,42 km [MCP:hitung_rute_optimal] [MCP:hitung_rute_optimal]. "
+        "Diatur dalam Perpres [perpres_81_2014_c01]."
+    )
+    formatted = format_answer_for_display(raw, cites)
+    assert "± 75,42 km [1]." in formatted
+    assert "[1] [1]" not in formatted
+    assert "[2]" in formatted
+    assert "<details>" in formatted
+    assert "<script>" not in formatted
+    assert "&lt;script&gt;" in formatted
+    assert "<code>MCP:hitung_rute_optimal</code>" in formatted
+
+    steps = [
+        ReActStep(
+            step_index=1,
+            thought="Cek rute",
+            action="hitung_rute_optimal",
+            action_input={},
+            observation="ok",
+            duration_ms=240.0,
+        ),
+        ReActStep(
+            step_index=2,
+            thought="Selesai",
+            action="FINAL_ANSWER",
+            action_input={},
+            observation="",
+            duration_ms=10.0,
+        ),
+    ]
+    act = build_activity_message(steps, is_pending=False, run_id="r1")
+    assert act is not None
+    assert act["metadata"]["status"] == "done"
+    assert act["metadata"]["title"] == "Aktivitas asisten (1 langkah)"
+    assert act["metadata"]["duration"] == 0.24
+    assert "Menghitung rute perjalanan optimal" in act["content"]
+
+    assert build_activity_message([steps[1]], is_pending=False) is None
+
+    lbl_ok, cls_ok = render_header_status_badge(
+        {"gemini": {"status": "ready"}, "rag": {"status": "ready"}},
+        web_app.MODE_ONLINE,
+    )
+    assert lbl_ok == "Sistem siap" and cls_ok == "st-accent"
+    lbl_off, cls_off = render_header_status_badge({}, web_app.MODE_OFFLINE)
+    assert "offline" in lbl_off.lower() and cls_off == "st-alert"
+
+    route_payload = {
+        "kind": "route",
+        "lintasan": ["Parapat", "Tomok", "Pangururan", "Bukit_Holbung<script>"],
+        "coords": [
+            {"lat": 2.66, "lon": 98.93},
+            {"lat": 2.53, "lon": 98.71},
+        ],
+    }
+    interactive = format_answer_for_display(
+        "Total rute 75,42 km [MCP:hitung_rute_optimal] [MCP:hitung_rute_optimal].",
+        cites,
+        map_payload=route_payload,
+        interactive_citations=True,
+    )
+    assert "toba-route-banner" in interactive
+    assert "Parapat · Tomok · Pangururan · Bukit Holbung&lt;script&gt;" in interactive
+    assert "<script>" not in interactive
+    assert "<a href='#toba-cite-1' class='toba-inline-cite'>[1]</a>" in interactive
+    assert interactive.count("href='#toba-cite-1'") == 1
+    assert "href='#toba-open-map'" in interactive
+    assert "https://www.google.com/maps/dir/" in interactive
+
+
 def test_ui_helpers_sanitize_xss_paths_secrets_and_observability():
     fake_secret = "AIzaSySecretOfflineTestKey9876543210"
     raw = (
@@ -313,7 +404,21 @@ def test_map_and_stats_viz_rendering():
     assert "75.42 km" in card_road
     assert "UCS (Uniform Cost)" in card_road
     assert "OSRM" in card_road
-    assert "ilustrasi topologi graf rute M1" in card_road
+    assert "Estimasi Total" in card_road and "Jarak feri adalah estimasi" in card_road
+    # Baca titik yang benar-benar diteruskan ke Leaflet, termasuk batas tampilan.
+    rendered = html.unescape(iframe_road)
+    lines = [
+        json.JSONDecoder().raw_decode(part.lstrip())[0]
+        for part in rendered.split("L.polyline(")[1:]
+    ]
+    assert len(lines) == 3  # Tiga jalan, tanpa garis rekaan Parapat -> Tomok.
+    assert all(len(points) > 100 for points in lines)
+    assert lines[0][0] == pytest.approx([2.652023, 98.860980], abs=0.001)
+    assert lines[0][-1] == pytest.approx([2.618962, 98.675445], abs=0.001)
+    north = max(lat for lat, lon in lines[0])
+    assert north > 2.74  # Tomok -> Pangururan memutar lewat utara Samosir.
+    bounds, _ = json.JSONDecoder().raw_decode(rendered.split(".fitBounds(")[1].lstrip())
+    assert bounds[1][0] >= north
 
     # Rute penyeberangan danau (estimasi): Parapat -> Ambarita
     res_ferry = hitung_rute_optimal(
@@ -337,6 +442,18 @@ def test_map_and_stats_viz_rendering():
     assert stats["with_coords"] >= 300
     assert isinstance(build_tourism_distribution_figure(stats), Figure)
     assert isinstance(build_algorithm_comparison_figure(res_road.get("perbandingan_algoritma")), Figure)
+
+
+@pytest.mark.parametrize("mode", ["extended", "m1_baseline"])
+def test_map_never_connects_unverified_pins(mode):
+    route = hitung_rute_optimal("Parapat", ["Tomok"], mode_graf=mode)
+    payload = extract_map_payload_from_tool("hitung_rute_optimal", route)
+    assert payload is not None
+    for segments in (payload["segmen"], []):
+        iframe, card = render_toba_map_html({**payload, "segmen": segments})
+        assert "L.polyline(" not in iframe
+        assert iframe.count("L.marker(") == 2
+        assert "tidak digambar" in card or "simulasi" in card
 
 
 def test_agent_hybrid_streaming_strips_phantom_citation_and_tracks_observability():
@@ -612,6 +729,26 @@ def test_agent_parallel_astar_ucs_comparison_not_clobbered_by_sidebar_option():
 # ==============================================================================
 
 
+@pytest.mark.parametrize("is_toba", [True, False])
+def test_main_keeps_default_port_when_busy(monkeypatch, capsys, is_toba):
+    def launch(**kwargs):
+        assert kwargs["server_port"] == 7860
+        raise OSError("Cannot find empty port in range: 7860-7860.")
+
+    monkeypatch.delenv("TOBA_WEB_PORT", raising=False)
+    monkeypatch.delenv("TOBA_WEB_HOST", raising=False)
+    monkeypatch.setattr(web_app, "load_dotenv", lambda: None)
+    monkeypatch.setattr(web_app, "build_app", lambda: SimpleNamespace(launch=launch))
+    monkeypatch.setattr(web_app, "_toba_is_running", lambda host, port: is_toba)
+
+    if is_toba:
+        web_app.main()
+        assert "sudah berjalan. Buka http://127.0.0.1:7860/" in capsys.readouterr().out
+    else:
+        with pytest.raises(SystemExit, match="Port 7860 tidak tersedia"):
+            web_app.main()
+
+
 def test_gradio_server_http_200_and_multi_session_isolation():
     routing_client = _RoutingGenAIClient()
     stub_retriever = _StubRetriever(mode="evidence")
@@ -636,6 +773,7 @@ def test_gradio_server_http_200_and_multi_session_isolation():
         http_resp = httpx.get(local_url, timeout=10.0)
         assert http_resp.status_code == 200
         assert "Toba Copilot" in http_resp.text
+        assert web_app._toba_is_running("127.0.0.1", port)
 
         # Tier 3 — Dua sesi gradio_client terpisah (isolasi gr.State penuh)
         client_a = Client(local_url)

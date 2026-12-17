@@ -14,10 +14,10 @@ from src.build_operational_db import DEFAULT_DB_PATH
 from src.route_graph import get_graph_for_mode
 
 
-_TEAL = "#0F5C6E"
-_TEAL_MID = "#1B7A8F"
-_TERRACOTTA = "#B44332"
-_SLATE = "#4A5A63"
+_TEAL = "#2F5E5B"
+_TEAL_MID = "#487B77"
+_TERRACOTTA = "#9E473D"
+_SLATE = "#858279"
 
 
 def build_google_maps_url(coords: list[dict[str, Any]]) -> str | None:
@@ -197,7 +197,7 @@ def extract_map_payload_from_tool(
 
 def _wrap_folium_iframe(folium_map: folium.Map, *, height_px: int = 350) -> str:
     """Bungkus HTML peta Folium di dalam iframe srcdoc ter-escape agar aman di Gradio 6."""
-    raw_html = folium_map._repr_html_()
+    raw_html = folium_map.get_root().render()
     escaped = html.escape(raw_html, quote=True)
     return (
         "<div class='toba-map-frame'>"
@@ -234,7 +234,7 @@ def _format_verif_badge(distance_summary: dict[str, Any]) -> str:
     parts: list[str] = []
     if osrm_cnt > 0:
         parts.append(
-            f"<span class='toba-badge toba-badge-verified'>Terverifikasi OSRM (lokal): "
+            f"<span class='toba-badge toba-badge-verified'>Jarak jalan OSRM (lokal): "
             f"{osrm_cnt} ruas ({osrm_km:.2f} km)</span>"
         )
     if est_cnt > 0:
@@ -297,38 +297,44 @@ def render_toba_map_html(
         center = valid_pts[len(valid_pts) // 2] if valid_pts else (2.56, 98.84)
         fmap = folium.Map(location=center, zoom_start=10, tiles="OpenStreetMap")
 
-        segments = list(map_payload.get("segmen") or [])
-        if segments and len(coords) >= 2:
-            coord_by_node = {c["node"]: (float(c["lat"]), float(c["lon"])) for c in coords}
-            for seg in segments:
-                p1 = coord_by_node.get(seg["from"])
-                p2 = coord_by_node.get(seg["to"])
-                if not p1 or not p2:
-                    continue
-                is_ferry = seg.get("mode") == "ferry"
-                verif_label = (
-                    "Terverifikasi jalan OSRM (lokal)"
-                    if seg.get("distance_verification") == "osrm_verified_road"
-                    else (
-                        "Estimasi lintasan feri"
-                        if is_ferry
-                        else "Estimasi graf"
-                    )
-                )
-                tooltip_txt = html.escape(
-                    f"{seg['from'].replace('_', ' ')} -> {seg['to'].replace('_', ' ')}: "
-                    f"{seg['distance_km']} km ({verif_label})"
-                )
-                folium.PolyLine(
-                    locations=[p1, p2],
-                    color=_TERRACOTTA if is_ferry else _TEAL,
-                    weight=4 if is_ferry else 5,
-                    opacity=0.9,
-                    dash_array="8 6" if is_ferry else None,
-                    tooltip=tooltip_txt,
-                ).add_to(fmap)
-        elif len(valid_pts) >= 2:
-            folium.PolyLine(locations=valid_pts, color=_TEAL, weight=5, opacity=0.9).add_to(fmap)
+        mode_graf = map_payload.get("mode_graf_dipakai", graph_mode)
+        segments = map_payload.get("segmen") or []
+        # Geometri tetap lokal agar ribuan titik tidak masuk ke konteks model.
+        edges = {}
+        if mode_graf == "extended" and segments:
+            _, _, edges = get_graph_for_mode("extended")
+        drawn = 0
+        bounds = list(valid_pts)
+        for seg, start, end in zip(segments, coords, coords[1:]):
+            src, dst = start.get("node"), end.get("node")
+            edge = edges.get((src, dst))
+            if (
+                not edge
+                or not edge.road_points
+                or seg.get("geometri_jalan_tersedia") is False
+                or (seg.get("from"), seg.get("to")) != (src, dst)
+                or seg.get("mode") != "road"
+                or seg.get("distance_verification") != "osrm_verified_road"
+                or seg.get("distance_km") != edge.distance_km
+            ):
+                continue
+            tooltip = f"{src.replace('_', ' ')} → {dst.replace('_', ' ')} · {edge.distance_km:.2f} km (OSRM)"
+            folium.PolyLine(
+                locations=edge.road_points, color=_TEAL, weight=5, opacity=0.9,
+                smooth_factor=0, tooltip=html.escape(tooltip),
+            ).add_to(fmap)
+            bounds.extend(edge.road_points)
+            drawn += 1
+
+        notes = []
+        if drawn:
+            notes.append("Garis biru mengikuti jalan pada data OSRM lokal hingga akses kendaraan terdekat.")
+        if mode_graf == "m1_baseline":
+            notes.append("Graf contoh M1 hanya menampilkan pin simulasi. Jarak dan lokasi tidak untuk navigasi.")
+        elif drawn < len(coords) - 1:
+            notes.append("Ruas tanpa data lintasan tidak digambar.")
+            if any(seg.get("mode") == "ferry" for seg in segments):
+                notes.append("Jarak feri adalah estimasi. Konfirmasi pelabuhan dan jadwal sebelum berangkat.")
 
         for idx, pt in enumerate(coords, 1):
             is_start = idx == 1
@@ -348,7 +354,8 @@ def render_toba_map_html(
             ).add_to(fmap)
 
         if len(valid_pts) >= 2:
-            fmap.fit_bounds(valid_pts, padding=(28, 28))
+            lats, lons = zip(*bounds)
+            fmap.fit_bounds([(min(lats), min(lons)), (max(lats), max(lons))], padding=(28, 28))
 
         algo = str(map_payload.get("algoritma", "astar")).upper()
         algo_label = "A* (Haversine Optimal)" if algo == "ASTAR" else "UCS (Uniform Cost Search)"
@@ -356,9 +363,10 @@ def render_toba_map_html(
         compute_ms = map_payload.get("waktu_komputasi_ms", "-")
         expanded = map_payload.get("node_terekspansi", "-")
         rho = map_payload.get("skala_heuristik_rho", "-")
-        mode_graf = map_payload.get("mode_graf_dipakai", "extended")
         path_text = html.escape(str(map_payload.get("lintasan_teks") or ""))
-        verif_badges = _format_verif_badge(map_payload.get("ringkasan_sumber_jarak") or {})
+        summary = map_payload.get("ringkasan_sumber_jarak") or {}
+        verif_badges = _format_verif_badge(summary)
+        total_label = "Estimasi Total M1" if summary.get("segmen_estimasi") else "Total Jarak M1"
 
         comp = map_payload.get("perbandingan_algoritma") or {}
         astar_info = comp.get("astar") or {}
@@ -367,26 +375,28 @@ def render_toba_map_html(
         comp_html = ""
         if astar_info.get("feasible") and ucs_info.get("feasible"):
             comp_html = (
+                "<div style='overflow-x:auto;'>"
                 "<table class='toba-comp-table'>"
-                "<thead><tr><th>Algoritma (M1)</th><th>Jarak Optimal</th><th>Node Diekspansi</th><th>Komputasi</th></tr></thead>"
+                "<thead><tr><th>Algoritma</th><th>Jarak</th><th>Node</th><th>Waktu</th></tr></thead>"
                 "<tbody>"
                 f"<tr class='{'toba-active-row' if algo == 'ASTAR' else ''}'>"
                 f"<td><b>A* (Admissible &rho;={rho})</b></td>"
                 f"<td>{astar_info['total_jarak_km']} km</td>"
-                f"<td>{astar_info['node_terekspansi']} node</td>"
+                f"<td>{astar_info['node_terekspansi']}</td>"
                 f"<td>{astar_info['waktu_ms']} ms</td></tr>"
                 f"<tr class='{'toba-active-row' if algo == 'UCS' else ''}'>"
                 f"<td><b>UCS (Uniform Cost)</b></td>"
                 f"<td>{ucs_info['total_jarak_km']} km</td>"
-                f"<td>{ucs_info['node_terekspansi']} node</td>"
+                f"<td>{ucs_info['node_terekspansi']}</td>"
                 f"<td>{ucs_info['waktu_ms']} ms</td></tr>"
                 "</tbody></table>"
+                "</div>"
                 f"<div class='toba-comp-note'>A* dan UCS menemukan jarak optimal identik; "
                 f"A* menghemat ekspansi ruang keadaan sebesar <b>{red_pct}%</b>.</div>"
             )
 
         gmaps_btn = (
-            f"<a class='toba-gmaps-btn' href='{html.escape(gmaps_url, quote=True)}' "
+            f"<a class='toba-gmaps-btn toba-gmaps-btn-full' href='{html.escape(gmaps_url, quote=True)}' "
             "target='_blank' rel='noopener noreferrer'>Buka di Google Maps</a>"
             if gmaps_url
             else ""
@@ -395,21 +405,19 @@ def render_toba_map_html(
         metrics_html = (
             "<div class='toba-metrics-card'>"
             "<div class='toba-metrics-header'>"
-            "<div><div class='toba-metrics-title'>Hasil Optimasi Rute (Algoritma M1)</div>"
-            f"<div class='toba-route-path'>{path_text}</div></div>"
-            f"{gmaps_btn}"
+            "<div><div class='toba-metrics-title'>Ringkasan Rute Perjalanan</div>"
+            f"<div class='toba-route-path'>{path_text.replace('_', ' ').replace('->', '·').replace('→', '·')}</div></div>"
             "</div>"
             "<div class='toba-kpi-grid'>"
-            f"<div class='toba-kpi'><span>Total Jarak M1</span><b>{total_km} km</b></div>"
+            f"<div class='toba-kpi'><span>{total_label}</span><b>{total_km} km</b></div>"
             f"<div class='toba-kpi'><span>Algoritma</span><b>{html.escape(algo_label)}</b></div>"
             f"<div class='toba-kpi'><span>Waktu Komputasi</span><b>{compute_ms} ms</b></div>"
             f"<div class='toba-kpi'><span>Node Diekspansi</span><b>{expanded} ({html.escape(str(mode_graf))})</b></div>"
             "</div>"
             f"<div class='toba-badge-row'>{verif_badges}</div>"
             f"{comp_html}"
-            "<div class='toba-illustration-note'>Catatan peta: Garis penghubung antartitik adalah "
-            "<b>ilustrasi topologi graf rute M1</b> (bukan geometri jalan raya presisi). Seluruh jarak "
-            "optimal dihitung secara lokal oleh algoritma pencarian ruang keadaan M1.</div>"
+            f"<div class='toba-illustration-note'>{' '.join(notes)}</div>"
+            f"{gmaps_btn}"
             "</div>"
         )
         return _wrap_folium_iframe(fmap), metrics_html
@@ -445,7 +453,7 @@ def render_toba_map_html(
         fmap.fit_bounds(valid_pts, padding=(28, 28))
 
     gmaps_btn = (
-        f"<a class='toba-gmaps-btn' href='{html.escape(gmaps_url, quote=True)}' "
+        f"<a class='toba-gmaps-btn toba-gmaps-btn-full' href='{html.escape(gmaps_url, quote=True)}' "
         "target='_blank' rel='noopener noreferrer'>Buka di Google Maps</a>"
         if gmaps_url
         else ""
@@ -460,15 +468,16 @@ def render_toba_map_html(
         metrics_html = (
             "<div class='toba-metrics-card'>"
             "<div class='toba-metrics-header'>"
-            f"<div><div class='toba-metrics-title'>Peta Paket Wisata CSP (M2) — {html.escape(str(map_payload.get('kabupaten', 'Toba')))}</div>"
-            f"<div class='toba-metrics-sub'>Menampilkan {len(coords)} titik lokasi paket terpilih (oranye = indikasi UMKM).</div></div>"
-            f"{gmaps_btn}"
+            f"<div><div class='toba-metrics-title'>Peta Paket Wisata ({html.escape(str(map_payload.get('kabupaten', 'Toba')))})</div>"
+            f"<div class='toba-metrics-sub'>Menampilkan {len(coords)} titik lokasi paket terpilih (penanda terakota: indikasi UMKM).</div></div>"
             "</div>"
             "<div class='toba-kpi-grid'>"
             f"<div class='toba-kpi'><span>Estimasi Total Biaya</span><b>{biaya_txt}</b></div>"
             f"<div class='toba-kpi'><span>Batas Anggaran</span><b>{angg_txt}</b></div>"
-            f"<div class='toba-kpi'><span>Node CSP M2</span><b>{nodes_exp}</b></div>"
-            "</div></div>"
+            f"<div class='toba-kpi'><span>Node Evaluasi Paket</span><b>{nodes_exp}</b></div>"
+            "</div>"
+            f"{gmaps_btn}"
+            "</div>"
         )
     else:
         title = html.escape(str(map_payload.get("title") or "Lokasi Wisata Danau Toba"))
@@ -477,8 +486,9 @@ def render_toba_map_html(
             "<div class='toba-metrics-header'>"
             f"<div><div class='toba-metrics-title'>{title}</div>"
             f"<div class='toba-metrics-sub'>Menampilkan {len(coords)} titik koordinat dari snapshot dataset SQLite.</div></div>"
+            "</div>"
             f"{gmaps_btn}"
-            "</div></div>"
+            "</div>"
         )
 
     return _wrap_folium_iframe(fmap), metrics_html

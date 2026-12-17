@@ -37,7 +37,7 @@ Dokumen ini menjadi acuan presentasi demo langsung (<= 3 menit), penyusunan lapo
 * **Hybrid Streaming:** Pemisahan streaming status/jejak real-time dari aliran kata jawaban akhir yang menunggu `verify_and_clean_citations()` + `sanitize_output()`.
 * **Panel Transparansi:** Accordion *Thought Trace*, kartu *Grounding Citations* (aman-XSS via `html.escape()`), serta opsi `<details>` di dalam gelembung chat.
 * **Kendali HITL Gabungan:** Mode Otomatis vs Mode Konfirmasi (*approve + override parameter* / *cancel -> ACTION_CANCELLED*), tombol **Henti** (pembatalan event Gradio), dan **Reset Sesi**.
-* **Visualisasi Pariwisata & Statistik (P1 + P2):** Peta Folium + OpenStreetMap, tabel perbandingan langsung A\* vs UCS, label jujur jarak OSRM vs estimasi feri + catatan ilustrasi topologi graf, grafik statistik 404 record, serta tombol eksternal Google Maps.
+* **Visualisasi Pariwisata & Statistik (P1 + P2):** Peta Folium + OpenStreetMap, tabel perbandingan langsung A\* vs UCS, garis jalan OSRM sesuai arah perjalanan dan label estimasi feri, grafik statistik 404 record, serta tombol eksternal Google Maps.
 * **Observability 10 Metrik Aktual:** Model diminta/aktual, status Gemini/MCP/RAG, token In/Out/Total, Total Response Time, TTFE, TTFVR, hitungan LLM/MCP/RAG, jumlah langkah ReAct, status sitasi, dan Trace ID.
 
 ### 5.3 Pengujian Menyeluruh & Evaluasi Kualitas UX (Bobot 30%)
@@ -53,7 +53,7 @@ Dokumen ini menjadi acuan presentasi demo langsung (<= 3 menit), penyusunan lapo
 Berikut daftar pekerjaan yang memang memerlukan tindakan langsung dari tim (tidak dapat diotomatisasi oleh agen):
 
 1. **Verifikasi Lapangan / Google Maps Opsional untuk 2 Ruas Penyeberangan Feri:**
-   * Sebanyak 23 dari 25 ruas di `data/toba_route_graph.json` sudah memiliki jarak jalan raya dari OSRM lokal, sedangkan **2 ruas penyeberangan feri danau** (`Parapat <-> Tomok` sebesar `10.24 km` dan `Parapat <-> Ambarita` sebesar `10.17 km`) saat ini berlabel `estimated_ferry_crossing` (menggunakan Haversine garis lurus feri x 1.15). Jika tim ingin menyesuaikan jarak lintasan kapal feri sesuai referensi pelayaran setempat, perbarui angka `distance_km` dan field `distance_source` pada dua ruas tersebut di `data/toba_route_graph.json` (lalu jalankan ulang `uv run --locked pytest -q -ra tests/test_route_graph.py`).
+   * Graf menyimpan jarak dan lintasan OSRM untuk 23 pasang ruas jalan. Dua penyeberangan feri, Parapat–Tomok (10,24 km) dan Ajibata–Tomok (9,23 km), memakai estimasi jarak Haversine × 1,12. Peta tidak menggambar lintasan kapal. Pada demo Parapat–Bukit Holbung, tunjukkan lintasan darat yang memutar lewat utara Samosir dari Tomok menuju Pangururan.
 2. **Pengambilan Tangkapan Layar Resmi & Rekaman Video Presentasi (W13):**
    * Jalankan `uv run --locked python app.py`, ikuti 5 adegan demo di Bagian 1 untuk mengambil tangkapan layar resolusi penuh (mode Terang/Gelap, Peta Folium + perbandingan A\* vs UCS, Kartu Konfirmasi HITL, Tab Statistik, dan Panel Observability) serta merekam video demonstrasi/persiapan presentasi di depan dosen.
 3. **Penyusunan & Pemeriksaan Akhir Laporan PDF Milestone 5:**

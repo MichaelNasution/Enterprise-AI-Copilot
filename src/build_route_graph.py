@@ -9,12 +9,13 @@ import os
 import sqlite3
 import tempfile
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import polyline
 
 from search import TobaGraph, a_star_search, heuristic, uniform_cost_search
 from src.build_operational_db import DEFAULT_DB_PATH
@@ -250,7 +251,7 @@ EDGE_CORRIDORS: tuple[tuple[str, str, str], ...] = (
     ("Ambarita", "Simanindo", "road"),
     ("Simanindo", "Kampung_Ulos_Hutaraja", "road"),
     ("Kampung_Ulos_Hutaraja", "Pangururan", "road"),
-    ("Tomok", "Pangururan", "road"),  # Jalur lintas tengah/lingkar selatan Samosir
+    ("Tomok", "Pangururan", "road"),
     ("Pangururan", "Bukit_Sibeabea", "road"),
     ("Bukit_Sibeabea", "Bukit_Holbung", "road"),
     ("Bukit_Sibeabea", "Air_Terjun_Efrata", "road"),
@@ -296,16 +297,42 @@ def _load_sqlite_coordinates(db_path: Path) -> dict[str, dict[str, Any]]:
         conn.close()
 
 
-def _query_osrm_road_km(
+def valid_road_geometry(
+    points: list[tuple[float, float]],
+    start: tuple[float, float],
+    end: tuple[float, float],
+    distance_km: float,
+) -> bool:
+    """Tolak garis pintas, koordinat tertukar, dan lintasan yang tidak cocok dengan ruas."""
+    if len(points) < 3 or not math.isfinite(distance_km) or distance_km <= 0:
+        return False
+    if any(not (-90 <= lat <= 90 and -180 <= lon <= 180) for lat, lon in points):
+        return False
+    # Pin objek wisata bisa berjarak beberapa ratus meter dari akses kendaraan.
+    if _haversine_km(*start, *points[0]) > 0.5 or _haversine_km(*end, *points[-1]) > 0.5:
+        return False
+    length = 0.0
+    for p, q in zip(points, points[1:]):
+        gap = _haversine_km(*p, *q)
+        if gap > 1.0:
+            return False
+        length += gap
+    return math.isclose(length, distance_km, rel_tol=0.02, abs_tol=0.01)
+
+
+def _query_osrm_road(
     lat1: float,
     lon1: float,
     lat2: float,
     lon2: float,
     *,
-    timeout_sec: float = 8.0,
-) -> float | None:
-    """Ambil jarak jalan raya OSRM (km) satu kali untuk dibekukan ke JSON lokal."""
-    url = f"{OSRM_BASE_URL}/{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}?overview=false"
+    timeout_sec: float = 30.0,
+) -> tuple[float, str] | None:
+    """Ambil jarak dan geometri dari rute OSRM yang sama, tanpa penyeberangan feri."""
+    url = (
+        f"{OSRM_BASE_URL}/{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}"
+        "?overview=full&geometries=geojson&steps=true"
+    )
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "TobaCopilot-M5-RouteGraphBuilder/1.0"},
@@ -315,14 +342,23 @@ def _query_osrm_road_km(
             if resp.status != 200:
                 return None
             payload = json.loads(resp.read().decode("utf-8"))
-        if payload.get("code") != "Ok":
+        if payload["code"] != "Ok":
             return None
-        routes = payload.get("routes") or []
-        if not routes:
+        route = payload["routes"][0]
+        if len(route["legs"]) != 1:
             return None
-        meters = float(routes[0]["distance"])
-        return round(meters / 1000.0, 2)
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+        steps = route["legs"][0]["steps"]
+        if not steps or any(step["mode"] != "driving" for step in steps):
+            return None
+        geometry = route["geometry"]
+        if geometry["type"] != "LineString":
+            return None
+        points = [(float(lat), float(lon)) for lon, lat in geometry["coordinates"]]
+        km = round(float(route["distance"]) / 1000.0, 2)
+        if not valid_road_geometry(points, (lat1, lon1), (lat2, lon2), km):
+            return None
+        return km, polyline.encode(points, precision=6)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError):
         return None
 
 
@@ -377,29 +413,36 @@ def build_route_graph_data(
     osrm_verified_count = 0
     estimated_count = 0
 
-    for src, dst, mode in EDGE_CORRIDORS:
+    # Jalan satu arah dapat mengubah jarak serta lintasan saat perjalanan pulang.
+    directions = (
+        (a, b, mode)
+        for src, dst, mode in EDGE_CORRIDORS
+        for a, b in ((src, dst), (dst, src))
+    )
+    for src, dst, mode in directions:
         n1 = node_map[src]
         n2 = node_map[dst]
         straight_km = _haversine_km(n1["lat"], n1["lon"], n2["lat"], n2["lon"])
+        geometry = None
         if mode == "ferry":
             dist_km = round(max(straight_km * 1.12, 1.0), 2)
             verification = "estimated_ferry_crossing"
             estimated_count += 1
+        elif use_osrm:
+            road = _query_osrm_road(n1["lat"], n1["lon"], n2["lat"], n2["lon"])
+            if road is None:
+                time.sleep(2.0)
+                road = _query_osrm_road(n1["lat"], n1["lon"], n2["lat"], n2["lon"])
+            if road is None:
+                raise RuntimeError(f"Rute OSRM tidak valid untuk {src} -> {dst}. Graf lama dipertahankan.")
+            dist_km, geometry = road
+            verification = "osrm_verified_road"
+            osrm_verified_count += 1
+            time.sleep(1.1)
         else:
-            osrm_km = (
-                _query_osrm_road_km(n1["lat"], n1["lon"], n2["lat"], n2["lon"])
-                if use_osrm
-                else None
-            )
-            if osrm_km is not None and osrm_km > 0:
-                dist_km = osrm_km
-                verification = "osrm_verified_road"
-                osrm_verified_count += 1
-                time.sleep(0.15)
-            else:
-                dist_km = round(max(straight_km * 1.35, 0.5), 2)
-                verification = "estimated_haversine_scaled"
-                estimated_count += 1
+            dist_km = round(max(straight_km * 1.35, 0.5), 2)
+            verification = "estimated_haversine_scaled"
+            estimated_count += 1
 
         edges_out.append(
             {
@@ -409,6 +452,7 @@ def build_route_graph_data(
                 "haversine_km": round(straight_km, 2),
                 "mode": mode,
                 "distance_verification": verification,
+                **({"polyline6": geometry} if geometry else {}),
             }
         )
 
@@ -417,7 +461,7 @@ def build_route_graph_data(
     for n in nodes_out:
         graph.add_node(n["node_id"], n["lat"], n["lon"])
     for e in edges_out:
-        graph.add_edge(e["from"], e["to"], e["distance_km"], bidirectional=True)
+        graph.add_edge(e["from"], e["to"], e["distance_km"], bidirectional=False)
 
     all_ids = [n["node_id"] for n in nodes_out]
     for a in all_ids:
@@ -437,7 +481,9 @@ def build_route_graph_data(
         raise RuntimeError("Validasi Parapat -> Bukit_Holbung gagal antara UCS dan A*.")
 
     artifact = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
+        "directed": True,
+        "road_source": f"{OSRM_BASE_URL} | © OpenStreetMap contributors (ODbL)" if use_osrm else None,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "node_count": len(nodes_out),
         "edge_count": len(edges_out),

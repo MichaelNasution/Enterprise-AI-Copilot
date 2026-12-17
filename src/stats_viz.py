@@ -15,11 +15,13 @@ from src.build_operational_db import DEFAULT_DB_PATH
 from src.route_graph import compare_route_algorithms, get_graph_for_mode
 
 
-_TEAL = "#0F5C6E"
-_TERRACOTTA = "#B44332"
-_SLATE = "#52646D"
+_TEAL = "#2F5E5B"
+_TERRACOTTA = "#9E473D"
+_SLATE = "#858279"
 _BG = "#FFFFFF"
-_TEXT = "#16242B"
+_TEXT = "#232422"
+_MUTED = "#5E5D58"
+_BORDER = "#E2DFD5"
 
 
 def load_operational_stats(db_path: Path | None = None) -> dict[str, Any]:
@@ -141,7 +143,7 @@ def build_tourism_distribution_figure(stats: dict[str, Any]) -> Figure:
     ax.set_yticks(y_pos)
     ax.set_yticklabels(labels, fontsize=9, color=_TEXT)
     ax.set_xlim(0, max_val * 1.32)
-    ax.set_xlabel("Jumlah Record (Snapshot SQLite)", fontsize=9, color=_SLATE)
+    ax.set_xlabel("Jumlah Record (Snapshot SQLite)", fontsize=9, color=_MUTED)
     ax.set_title(
         f"Sebaran {stats.get('total_records', 0)} Record Wisata & Indikasi UMKM per Kabupaten",
         fontsize=10.5,
@@ -151,10 +153,10 @@ def build_tourism_distribution_figure(stats: dict[str, Any]) -> Figure:
     )
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color("#CFD8DC")
-    ax.spines["bottom"].set_color("#CFD8DC")
-    ax.grid(axis="x", linestyle="--", alpha=0.35, color="#B0BEC5")
-    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#DCE3E6", fontsize=8.5)
+    ax.spines["left"].set_color(_BORDER)
+    ax.spines["bottom"].set_color(_BORDER)
+    ax.grid(axis="x", linestyle="--", alpha=0.35, color=_SLATE)
+    ax.legend(loc="lower right", frameon=True, facecolor=_BG, edgecolor=_BORDER, fontsize=8.5)
     fig.tight_layout()
     return fig
 
@@ -194,7 +196,7 @@ def build_algorithm_comparison_figure(
         return fig
 
     algos = ["A* (Admissible)", "UCS"]
-    colors = [_TEAL, _TERRACOTTA]
+    colors = [_TEAL, _SLATE]
 
     nodes = [int(astar.get("node_terekspansi") or 0), int(ucs.get("node_terekspansi") or 0)]
     times = [float(astar.get("waktu_ms") or 0.0), float(ucs.get("waktu_ms") or 0.0)]
@@ -219,19 +221,19 @@ def build_algorithm_comparison_figure(
                 fontweight="bold",
                 color=_TEXT,
             )
-        ax.set_ylabel(ylabel, fontsize=8.5, color=_SLATE)
+        ax.set_ylabel(ylabel, fontsize=8.5, color=_MUTED)
         ax.set_title(title, fontsize=9, fontweight="bold", color=_TEXT, pad=8)
         ax.tick_params(axis="x", labelsize=8.5)
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#CFD8DC")
-        ax.spines["bottom"].set_color("#CFD8DC")
-        ax.grid(axis="y", linestyle="--", alpha=0.35, color="#B0BEC5")
+        ax.spines["left"].set_color(_BORDER)
+        ax.spines["bottom"].set_color(_BORDER)
+        ax.grid(axis="y", linestyle="--", alpha=0.35, color=_SLATE)
 
     red_pct = active_comp.get("node_reduction_pct", 0.0)
     dist_km = astar.get("total_jarak_km", "-")
     fig.suptitle(
-        f"{active_label or 'Perbandingan Rute'} — Optimal {dist_km} km (Hemat Node A*: {red_pct}%)",
+        f"{active_label or 'Perbandingan Rute'}: Optimal {dist_km} km (Hemat Node A*: {red_pct}%)",
         fontsize=9.8,
         fontweight="bold",
         color=_TEXT,

@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import heapq
+import io
 import json
 import math
 from pathlib import Path
 from typing import Any
 
 import fastmcp
+import polyline
 import pytest
 
 from mcp_server import mcp
 from search import a_star_search, heuristic, uniform_cost_search
 from src.build_operational_db import build_operational_db
-from src.build_route_graph import DEFAULT_ROUTE_GRAPH_PATH, build_route_graph_data
+from src.build_route_graph import DEFAULT_ROUTE_GRAPH_PATH, _query_osrm_road, build_route_graph_data
 from src.route_graph import (
     build_segments_and_provenance,
     compare_route_algorithms,
@@ -102,6 +104,73 @@ def test_builder_offline_fallback_works_without_network(tmp_path: Path) -> None:
     assert artifact["node_count"] == 18
     assert artifact["distance_stats"]["osrm_verified_road_edges"] == 0
     assert artifact["distance_stats"]["estimated_edges"] == artifact["edge_count"]
+    _, _, edges = load_extended_toba_graph(out_file)
+    assert not any(edge.road_points for edge in edges.values())
+
+
+def test_local_road_geometry_is_directional_and_separate_from_tool_data() -> None:
+    graph, _, edges = load_extended_toba_graph()
+    assert len(edges) == 50
+    for (src, dst), edge in edges.items():
+        assert (dst, edge.distance_km) in graph.neighbors(src)
+        assert bool(edge.road_points) == (edge.mode == "road")
+    outward = edges["Parapat", "Ajibata"]
+    inward = edges["Ajibata", "Parapat"]
+    assert outward.distance_km != inward.distance_km
+    assert outward.road_points != inward.road_points[::-1]
+    segments, _ = build_segments_and_provenance(("Ajibata", "Parapat", "Tomok"), edges)
+    assert [s["geometri_jalan_tersedia"] for s in segments] == [True, False]
+    assert "polyline6" not in segments[0] and "road_points" not in segments[0]
+
+
+@pytest.mark.parametrize("bad_shape", ["?", "", None])
+def test_missing_or_broken_geometry_does_not_create_a_line(tmp_path: Path, bad_shape: str | None) -> None:
+    artifact = json.loads(DEFAULT_ROUTE_GRAPH_PATH.read_text(encoding="utf-8"))
+    edge = artifact["edges"][0]
+    edge["polyline6"] = bad_shape
+    output = tmp_path / "graph.json"
+    output.write_text(json.dumps(artifact), encoding="utf-8")
+    _, _, edges = load_extended_toba_graph(output)
+    assert not edges[edge["from"], edge["to"]].road_points
+
+
+def test_failed_osrm_refresh_keeps_existing_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "graph.json"
+    output.write_text("original", encoding="utf-8")
+    monkeypatch.setattr("src.build_route_graph._query_osrm_road", lambda *args: None)
+    monkeypatch.setattr("src.build_route_graph.time.sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="OSRM"):
+        build_route_graph_data(db_path=tmp_path / "missing.db", output_path=output)
+    assert output.read_text(encoding="utf-8") == "original"
+
+
+def test_osrm_road_requires_driving_steps_and_matching_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
+    coords = [[98.86, 2.65], [98.86, 2.655], [98.855, 2.655]]
+    route = {
+        "distance": 1111,
+        "legs": [{"steps": [{"mode": "driving"}]}],
+        "geometry": {"type": "LineString", "coordinates": coords},
+    }
+
+    def response(req, timeout):
+        assert "overview=full" in req.full_url and "steps=true" in req.full_url
+        stream = io.BytesIO(json.dumps({"code": "Ok", "routes": [route]}).encode())
+        stream.status = 200
+        return stream
+
+    monkeypatch.setattr("src.build_route_graph.urllib.request.urlopen", response)
+    endpoints = (2.65, 98.86, 2.655, 98.855)
+    road = _query_osrm_road(*endpoints)
+    assert road is not None and road[0] == 1.11
+    assert polyline.decode(road[1], precision=6) == [(lat, lon) for lon, lat in coords]
+    route["legs"][0]["steps"].append({"mode": "ferry"})
+    assert _query_osrm_road(*endpoints) is None
+    route["legs"][0]["steps"].pop()
+    route["distance"] = 43000
+    assert _query_osrm_road(*endpoints) is None
+    coords.pop(1)
+    route["distance"] = 786
+    assert _query_osrm_road(*endpoints) is None
 
 
 def test_mcp_hitung_rute_optimal_extended_and_auto_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

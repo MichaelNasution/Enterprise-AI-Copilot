@@ -708,9 +708,10 @@ def hitung_rute_optimal(
 
     source_note = (
         "Perhitungan rute menggunakan algoritma A*/UCS internal (Milestone 1) pada graf diperluas "
-        "18 simpul Danau Toba (koordinat SQLite + jarak jalan OSRM dibekukan lokal & estimasi feri)."
+        "18 simpul Danau Toba. OSRM menggunakan data jalan lokal yang disimpan saat graf dibangun. "
+        "Jarak feri adalah estimasi geometris. Lintasan feri dan jadwal tidak diverifikasi."
         if selected_mode == "extended"
-        else "Perhitungan menggunakan graf contoh kawasan Danau Toba pada search.py (Milestone 1)."
+        else "Simulasi graf contoh M1 pada search.py. Jarak dan lokasi tidak untuk navigasi."
     )
 
     if result is None:

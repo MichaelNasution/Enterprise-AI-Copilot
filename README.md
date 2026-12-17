@@ -264,9 +264,9 @@ Enterprise-AI-Copilot/
 Enterprise-AI-Copilot/
 ├── app.py                         # Dashboard web Gradio 6.27.0 (sidebar, 2 kolom, streaming, HITL, peta & statistik)
 ├── data/
-│   └── toba_route_graph.json      # Graf rute diperluas 18 simpul & 25 ruas (23 jalan OSRM lokal + 2 estimasi feri)
+│   └── toba_route_graph.json      # Graf 18 simpul dan 50 ruas berarah (46 jalan OSRM + 4 estimasi feri)
 ├── src/
-│   ├── build_route_graph.py       # Builder data/toba_route_graph.json dari koordinat SQLite + jarak OSRM
+│   ├── build_route_graph.py       # Pembangun graf dari koordinat SQLite, jarak dan geometri OSRM
 │   ├── route_graph.py             # Loader graf M5 (extended/m1_baseline) + pembanding A* vs UCS
 │   ├── mcp_service.py             # Pembungkus FastMCP aman-konkurensi (asyncio.Lock, auto-reconnect) & health check
 │   ├── map_viz.py                 # Peta interaktif Folium OpenStreetMap (iframe srcdoc), badge OSRM/estimasi & Google Maps URL
@@ -364,7 +364,7 @@ Pada Milestone 4, seluruh mesin M1–M3 dihubungkan dalam satu agen ReAct berbas
 Pada Milestone 5, seluruh mesin M1–M4 disajikan ke dalam antarmuka web **Gradio `6.27.0`** (`app.py`) dengan identitas visual *Toba Lake & Ulos Editorial*:
 * **Hybrid Streaming & Transparansi**: Event aktivitas agen/alat dan *Thought Trace* mengalir real-time melalui `TobaReActAgent.astream_events()`, sementara teks jawaban akhir hanya dialirkan per potongan setelah melewati `verify_and_clean_citations()` dan `sanitize_output()` (dengan dukungan blok `<details>` opsional). Panel kanan selalu menampilkan **Thought Trace**, **Sitasi Terverifikasi (aman-XSS)**, dan **10 metrik Observability aktual**.
 * **Dua Mode Operasional & Dual HITL**: Sidebar menyediakan peralihan antara **Full Agent (Online)** (default, Gemini + FastMCP + RAG nyata) dan **RAG-Only (Offline)** (ChromaDB M3 lokal tanpa kuota Gemini), serta kendali HITL terpadu (**Mode Otomatis** dan **Mode Konfirmasi** yang menjeda eksekusi `optimasi_paket_wisata` / `hitung_rute_optimal` untuk ubah parameter, **Setujui & Jalankan**, atau **Batal** per sesi `gr.State`).
-* **Graf Rute Diperluas 18 Simpul & Visualisasi Peta Folium (`src/route_graph.py`, `src/map_viz.py`)**: Menjaga baseline M1 7 simpul (`search.py`) tetap utuh sementara memperluas jaringan wisata menjadi 18 simpul (termasuk **Bukit Holbung** serta koreksi koordinat **Bukit Pahoda** ke Balige) dengan 25 ruas yang membedakan secara jujur jarak jalan raya **OSRM (23 ruas)** dan **estimasi feri (2 ruas)**, lengkap dengan perbandingan langsung **A\* vs UCS**, statistik 404 record SQLite, serta tombol eksternal **Buka di Google Maps**.
+* **Graf Rute Diperluas 18 Simpul & Visualisasi Peta Folium (`src/route_graph.py`, `src/map_viz.py`)**: Menjaga baseline M1 7 simpul (`search.py`) tetap utuh sementara memperluas jaringan wisata menjadi 18 simpul (termasuk **Bukit Holbung** serta koreksi koordinat **Bukit Pahoda** ke Balige) dengan **23 pasang ruas jalan OSRM** dan **2 pasang ruas estimasi feri**, lengkap dengan perbandingan langsung **A\* vs UCS**, statistik 404 record SQLite, serta tombol eksternal **Buka di Google Maps**.
 
 ---
 
@@ -627,10 +627,14 @@ Jalankan purwarupa web Gradio secara lokal (mendukung isolasi sesi independen vi
 uv run --locked python app.py
 ```
 
-Buka **`http://127.0.0.1:7860`** di peramban desktop untuk hasil optimal.
+Buka [http://127.0.0.1:7860](http://127.0.0.1:7860). Jika Toba Copilot sudah aktif, perintah yang sama akan menampilkan alamat server yang sedang berjalan. Untuk memuat perubahan kode, tekan `Ctrl+C` di terminal yang menjalankan server lalu jalankan kembali perintah di atas.
+
+Jika sebelumnya Anda mengatur port lain di PowerShell, jalankan `Remove-Item Env:TOBA_WEB_PORT -ErrorAction SilentlyContinue` untuk kembali ke port bawaan. Jika port 7860 dipakai aplikasi lain, kosongkan port tersebut terlebih dahulu. Toba Copilot tidak berpindah port secara otomatis.
 
 * **Sidebar Kontrol & Status:** Beralih antara **Full Agent (Online)** dan **RAG-Only (Offline)**, pilih **Mode Otomatis** atau **Mode Konfirmasi (HITL)** sebelum eksekusi solver/rute, atur algoritma (**A\*** / **UCS**), topologi graf (**18 Simpul** / **Baseline M1 7 Simpul**), `MAX_STEPS`, penyematan `<details>`, serta pantau status nyata Gemini, ChromaDB (`3.308 chunk`), FastMCP (`4 alat`), dan **10 metrik Observability aktual** per sesi.
-* **Tab Peta Rute & Lokasi (P1 + P2):** Menampilkan peta interaktif **Folium + OpenStreetMap**, garis topologi graf rute M1 (dengan keterangan eksplisit ilustrasi topologi graf serta pembedaan ruas terverifikasi OSRM vs estimasi feri), kartu perbandingan A\* vs UCS, dan tombol **Buka di Google Maps**.
+* **Tab Peta Rute & Lokasi (P1 + P2):** Menampilkan peta interaktif **Folium + OpenStreetMap**, jalur jalan OSRM sesuai arah perjalanan, jarak estimasi feri, kartu perbandingan A\* vs UCS, dan tombol **Buka di Google Maps**.
+  * Pada graf diperluas, peta menggambar jalan dari data [OSRM](https://router.project-osrm.org/) dan [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) yang disimpan lokal. Garis berakhir pada titik akses kendaraan sehingga dapat sedikit berbeda dari pin destinasi. Peta tidak menggambar garis pada ruas tanpa data lintasan, termasuk penyeberangan feri dan graf simulasi M1.
+  * Aplikasi tidak memanggil OSRM saat pengguna bertanya. Untuk memperbarui graf, jalankan `uv run --locked python -m src.build_route_graph` dengan internet lalu mulai ulang aplikasi. Pembangun memeriksa jarak serta lintasan setiap arah sebelum mengganti graf lama. Kondisi lalu lintas dan jadwal feri tidak tersedia.
 * **Tab Statistik & Performa (P1):** Memvisualisasikan sebaran 404 record SQLite (148 indikasi UMKM, 82 tiket gratis Rp0, 322 terpetakan koordinat) dan grafik perbandingan ekspansi simpul serta waktu komputasi lokal A\* vs UCS.
 * **Panel Jejak & Sitasi:** `gr.Accordion` di bawah tab kanan agar *Thought Trace* dan *Sitasi Terverifikasi* tetap mudah diaudit sepanjang sesi.
 
