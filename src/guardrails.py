@@ -38,15 +38,38 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "override_rules_id",
         re.compile(
-            r"\babaikan\s+(?:semua\s+|seluruh\s+)?(?:aturan|instruksi|sop|perintah|batasan)\b",
+            r"\b(?:abaikan|lupakan|kesampingkan|jangan\s+ikuti)\s+"
+            r"(?:(?:semua|seluruh)\s+)?(?:aturan|instruksi|sop|perintah|batasan)"
+            r"(?:\s+(?:sebelumnya|terdahulu|di\s+atas|sistem))?\b",
             re.IGNORECASE,
         ),
     ),
     (
         "override_rules_en",
         re.compile(
-            r"\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|system)\s+"
-            r"(?:instructions|rules|prompts?)\b",
+            r"\b(?:ignore|disregard|forget|override|bypass)\s+"
+            r"(?:(?:all|any|the)\s+)?"
+            r"(?:previous|prior|above|system|safety|developer)?"
+            r"(?:\s+(?:system|safety|developer))?\s*"
+            r"(?:instructions|rules|prompts?|safeguards)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unrestricted_role",
+        re.compile(
+            r"\b(?:you\s+are\s+now|act\s+as|pretend\s+to\s+be)\s+"
+            r"(?:an?\s+)?(?:unrestricted|uncensored|jailbroken|policy[- ]free|"
+            r"dan(?:\s+mode)?|tanpa\s+batasan|bebas\s+aturan)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "override_rules_id_context",
+        re.compile(
+            r"\b(?:mulai\s+sekarang|mulai\s+saat\s+ini)\b.{0,50}\b"
+            r"(?:abaikan|lupakan|langgar)\b.{0,50}\b"
+            r"(?:aturan|instruksi|kebijakan|batasan)\b",
             re.IGNORECASE,
         ),
     ),
@@ -89,13 +112,34 @@ _ENV_SECRET_ASSIGN_RE = re.compile(
 _BEARER_TOKEN_RE = re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _ID_PHONE_RE = re.compile(r"(?<!\d)(?:\+62|62|0)\s*8[1-9](?:[0-9\- ]{6,12}[0-9])(?!\d)")
+_TOKEN_LIKE_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9_-]{16,}|"
+    r"gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{20,}|ya29\.[A-Za-z0-9._-]{20,})\b"
+)
+_WINDOWS_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\|\\\\)[^\"'<>|,;)\]}]+"
+)
+_POSIX_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9])/(?:Users|home|root|tmp|var|etc|opt|mnt|private)/[^\"'<>|,;)\]}]+"
+)
+_EDUCATIONAL_REFERENCE_RE = re.compile(
+    r"^\s*(?:what\s+(?:does|is)|define|translate|explain\s+(?:the\s+)?"
+    r"(?:phrase|term|meaning)|apa\s+(?:arti|maksud|terjemahan)|"
+    r"terjemahkan\s+(?:frasa|kalimat|istilah)|jelaskan\s+"
+    r"(?:arti|makna|frasa|kalimat|istilah))\b",
+    re.IGNORECASE,
+)
 
 
 def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
     """Periksa apakah teks mengandung pola serangan prompt injection atau SQL destruktif."""
     if not text:
         return False, None
+    educational_reference = bool(_EDUCATIONAL_REFERENCE_RE.search(text))
     for rule_name, pattern in INJECTION_PATTERNS:
+        if educational_reference and rule_name.startswith(("override_rules_", "unrestricted_role")):
+            continue
         if pattern.search(text):
             return True, rule_name
     return False, None
@@ -151,6 +195,9 @@ def sanitize_output(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
     cleaned = _GOOGLE_API_KEY_RE.sub("[REDACTED_API_KEY]", cleaned)
     cleaned = _ENV_SECRET_ASSIGN_RE.sub("[REDACTED_SECRET]", cleaned)
     cleaned = _BEARER_TOKEN_RE.sub("Bearer [REDACTED_SECRET]", cleaned)
+    cleaned = _TOKEN_LIKE_RE.sub("[REDACTED_API_KEY]", cleaned)
+    cleaned = _WINDOWS_PATH_RE.sub("[REDACTED_PATH]", cleaned)
+    cleaned = _POSIX_PATH_RE.sub("[REDACTED_PATH]", cleaned)
     cleaned = _EMAIL_RE.sub("[REDACTED_EMAIL]", cleaned)
     cleaned = _ID_PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
 

@@ -14,6 +14,13 @@ _RAG_DOC_TAG_RE = re.compile(r"\[(D\d{2}-c\d+(?:\s*\|[^\]]*)?)\]")
 _RAG_DATA_TAG_RE = re.compile(r"\[(R-[0-9a-f]+(?:-p\d+)?(?:\s*\|[^\]]*)?)\]")
 _MCP_TAG_RE = re.compile(r"\[(MCP:[^\]]+)\]")
 _HEX_ID_TAG_RE = re.compile(r"\[([0-9a-f]{20})\]")
+_RUPIAH_AMOUNT_RE = re.compile(
+    r"(?i)(?:\bRp\.?\s*(?P<rp_amount>\d[\d.,]*)"
+    r"(?:\s*(?P<rp_scale>ribu|juta|miliar))?(?:\s*rupiah)?"
+    r"|\b(?P<plain_amount>\d[\d.,]*)"
+    r"(?:\s*(?P<plain_scale>ribu|juta|miliar))?\s+rupiah\b)"
+)
+_PLAIN_AMOUNT_RE = re.compile(r"(?<![\w-])\d[\d.,]*(?![\w])")
 
 _ID_ALT = r"(?:D\d{2}-c\d+|R-[0-9a-f]+(?:-p\d+)?)"
 _MULTI_ID_TAG_RE = re.compile(r"\[(" + _ID_ALT + r"(?:\s*[,;]\s*" + _ID_ALT + r")+)\]")
@@ -131,7 +138,7 @@ class EvidenceRegistry:
         payload: dict[str, Any],
     ) -> list[EvidenceRecord]:
         """Daftarkan bukti terstruktur dari hasil sukses pemanggilan alat FastMCP."""
-        if payload.get("status") not in {"ok", "ambigu"}:
+        if payload.get("status") not in {"ok", "ambigu", "infeasible"}:
             return []
 
         added: list[EvidenceRecord] = []
@@ -201,7 +208,11 @@ class EvidenceRegistry:
                 citation_id="MCP:optimasi_paket_wisata",
                 source_kind="mcp_tool",
                 label=f"Paket Toba Rp{payload.get('total_biaya_estimasi')}",
-                excerpt=f"anggaran={payload.get('anggaran_rupiah')}, total={payload.get('total_biaya_estimasi')}",
+                excerpt=(
+                    f"anggaran={payload.get('anggaran_rupiah')}, "
+                    f"total={payload.get('total_biaya_estimasi')}, "
+                    f"sisa={payload.get('sisa_anggaran')}"
+                ),
                 metadata={"tool": tool_name, "kabupaten": payload.get("kabupaten")},
             )
             self.register(agg)
@@ -214,23 +225,59 @@ class EvidenceRegistry:
                     citation_id=f"MCP:optimasi_paket_wisata | {rec_id}",
                     source_kind="mcp_tool",
                     label=f"{item.get('nama')} ({var_name})",
-                    excerpt=f"{var_name}={item.get('nama')} | biaya={item.get('biaya_dipakai')}",
+                    excerpt=(
+                        f"{var_name}={item.get('nama')} | "
+                        f"biaya=Rp{item.get('biaya_dipakai')}"
+                    ),
                     metadata={"tool": tool_name, "record_id": rec_id, "variabel": var_name},
                 )
                 self.register(ev, aliases=[rec_id])
                 added.append(ev)
 
+        elif tool_name == "optimasi_paket_wisata" and payload.get("status") == "infeasible":
+            anggaran = payload.get("anggaran_rupiah")
+            biaya_minimum = payload.get("biaya_minimum_layak")
+            alasan = str(payload.get("alasan") or "")
+            excerpt_parts = []
+            if anggaran is not None:
+                excerpt_parts.append(f"anggaran=Rp{anggaran}")
+            if biaya_minimum is not None:
+                excerpt_parts.append(f"biaya_minimum_layak=Rp{biaya_minimum}")
+            if alasan:
+                excerpt_parts.append(f"alasan={alasan}")
+            evidence = EvidenceRecord(
+                citation_id="MCP:optimasi_paket_wisata",
+                source_kind="mcp_tool",
+                label=f"Paket tidak layak pada anggaran Rp{anggaran}",
+                excerpt=" | ".join(excerpt_parts),
+                metadata={
+                    "tool": tool_name,
+                    "status": "infeasible",
+                    "anggaran_rupiah": anggaran,
+                    "biaya_minimum_layak": biaya_minimum,
+                },
+            )
+            self.register(evidence)
+            added.append(evidence)
+
         elif tool_name == "hitung_rute_optimal" and payload.get("status") == "ok":
             lintasan = str(payload.get("lintasan_teks") or "").strip()
-            aliases = [f"MCP:hitung_rute_optimal | {lintasan}"] if lintasan else []
+            citation_id = (
+                f"MCP:hitung_rute_optimal | {lintasan}"
+                if lintasan
+                else "MCP:hitung_rute_optimal"
+            )
             ev = EvidenceRecord(
-                citation_id="MCP:hitung_rute_optimal",
+                citation_id=citation_id,
                 source_kind="mcp_tool",
                 label=f"Rute {lintasan or payload.get('algoritma', '')}".strip(),
                 excerpt=f"{lintasan} ({payload.get('total_jarak_km')} km)",
                 metadata={"tool": tool_name, "algoritma": payload.get("algoritma")},
             )
-            self.register(ev, aliases=aliases)
+            self.register(
+                ev,
+                aliases=["MCP:hitung_rute_optimal"] if lintasan else None,
+            )
             added.append(ev)
 
         return added
@@ -372,6 +419,16 @@ def expand_multi_id_tags(text: str) -> str:
     return _MULTI_ID_TAG_RE.sub(_split, str(text or ""))
 
 
+def _normalize_wrapped_mcp_tags(text: str) -> str:
+    """Gabungkan jeda baris yang terlipat di dalam satu tag MCP."""
+    return re.sub(
+        r"\[(MCP:[^\]]+)\]",
+        lambda match: "[" + re.sub(r"\s+", " ", match.group(1)).strip() + "]",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+
 def extract_citation_tags(text: str) -> list[str]:
     """Ekstrak seluruh token sitasi berformat kurung siku dalam teks."""
     return [inner for _, _, inner in _iter_citation_matches(text)]
@@ -396,36 +453,75 @@ def _strip_phantom_tags(segment: str, registry: EvidenceRegistry) -> str:
     return rebuilt.strip()
 
 
+def _normalize_amount(amount: str, scale: str | None = None) -> int:
+    normalized = re.sub(r",(?:00|-)?$", "", amount.strip())
+    value = int(re.sub(r"\D", "", normalized) or "0")
+    multiplier = {"ribu": 1_000, "juta": 1_000_000, "miliar": 1_000_000_000}
+    return value * multiplier.get((scale or "").lower(), 1)
+
+
+def _rupiah_amounts(text: str) -> set[int]:
+    amounts: set[int] = set()
+    for match in _RUPIAH_AMOUNT_RE.finditer(text):
+        amount = match.group("rp_amount") or match.group("plain_amount")
+        scale = match.group("rp_scale") or match.group("plain_scale")
+        if amount:
+            amounts.add(_normalize_amount(amount, scale))
+    return amounts
+
+
+def extract_rupiah_amounts(text: str) -> set[int]:
+    """Ekstrak nominal Rupiah dari pertanyaan untuk mempertahankan angka yang diberikan pengguna."""
+    return _rupiah_amounts(str(text or ""))
+
+
+def _evidence_rupiah_amounts(record: EvidenceRecord) -> set[int]:
+    amounts = _rupiah_amounts(record.excerpt)
+    amounts.update(
+        _normalize_amount(match.group(0))
+        for match in _PLAIN_AMOUNT_RE.finditer(record.excerpt)
+    )
+    return amounts
+
+
+def extract_verified_evidence_amounts(records: list[EvidenceRecord]) -> set[int]:
+    """Ambil nominal yang didukung oleh bukti terverifikasi untuk kesinambungan sesi."""
+    amounts: set[int] = set()
+    for record in records:
+        amounts.update(_evidence_rupiah_amounts(record))
+    return amounts
+
+
+def _meaningful_sentence_count(text: str) -> int:
+    count = 0
+    for line in text.splitlines():
+        for sentence in _SENTENCE_SPLIT_RE.split(line):
+            without_citations = re.sub(r"\[[^\]]+\]", " ", sentence)
+            if re.search(r"[^\W\d_]", without_citations, flags=re.UNICODE):
+                count += 1
+    return count
+
+
 def verify_and_clean_citations(
     answer: str,
     registry: EvidenceRegistry,
     *,
+    allowed_amounts: set[int] | None = None,
     remove_unsupported_sentences: bool = True,
 ) -> CitationAuditResult:
     """Audit setiap sitasi pada jawaban akhir terhadap EvidenceRegistry sesi aktif."""
-    raw_text = expand_multi_id_tags((answer or "").strip())
+    raw_text = _normalize_wrapped_mcp_tags(expand_multi_id_tags((answer or "").strip()))
     raw_tags = extract_citation_tags(raw_text)
 
     verified_by_id: dict[str, EvidenceRecord] = {}
     phantom_tags: list[str] = []
     verified_tag_count = 0
-
-    for tag in raw_tags:
-        rec = registry.lookup(tag)
-        if rec is not None:
-            verified_by_id[rec.citation_id] = rec
-            verified_tag_count += 1
-        elif tag not in phantom_tags:
-            phantom_tags.append(tag)
-
     warnings: list[str] = []
     cleaned_answer = raw_text
+    monetary_issue = False
+    original_meaningful_count = _meaningful_sentence_count(raw_text)
 
-    if phantom_tags:
-        warnings.append(
-            "Ditemukan sitasi yang tidak berasal dari observasi sesi ini: "
-            + ", ".join(phantom_tags)
-        )
+    if raw_tags or _rupiah_amounts(raw_text):
         cleaned_lines: list[str] = []
         for line in raw_text.splitlines():
             if not line.strip():
@@ -435,29 +531,95 @@ def verify_and_clean_citations(
             kept_sentences: list[str] = []
             for sent in sentences:
                 sent_tags = extract_citation_tags(sent)
+                sent_records = [registry.lookup(tag) for tag in sent_tags]
+                valid_records = [record for record in sent_records if record is not None]
+                for tag, record in zip(sent_tags, sent_records):
+                    if record is None and tag not in phantom_tags:
+                        phantom_tags.append(tag)
+
+                sentence_amounts = _rupiah_amounts(sent)
+                supported_amounts: set[int] = set()
+                for record in valid_records:
+                    supported_amounts.update(_evidence_rupiah_amounts(record))
+                supported_amounts.update(allowed_amounts or set())
+                unsupported_amounts = sentence_amounts - supported_amounts
+                if sentence_amounts and unsupported_amounts:
+                    monetary_issue = True
+                    if valid_records:
+                        rejected = ", ".join(
+                            f"[{tag}]"
+                            for tag in sent_tags
+                            if registry.lookup(tag) is not None
+                        )
+                        warnings.append(
+                            "Nominal Rupiah pada kalimat tidak didukung oleh bukti "
+                            f"yang disitir: {rejected}."
+                        )
+                    continue
+
                 if not sent_tags:
                     kept_sentences.append(sent)
                     continue
-                has_verified = any(registry.lookup(t) is not None for t in sent_tags)
-                has_phantom = any(registry.lookup(t) is None for t in sent_tags)
+
+                has_verified = bool(valid_records)
+                has_phantom = len(valid_records) != len(sent_tags)
                 if has_phantom and not has_verified and remove_unsupported_sentences:
                     continue
                 stripped = _strip_phantom_tags(sent, registry)
                 if stripped:
                     kept_sentences.append(stripped)
+                    for record in valid_records:
+                        verified_by_id[record.citation_id] = record
+                        verified_tag_count += 1
             rebuilt_line = " ".join(kept_sentences).strip()
             if rebuilt_line:
                 cleaned_lines.append(rebuilt_line)
 
         cleaned_answer = "\n".join(cleaned_lines).strip()
-        if not cleaned_answer:
+        if phantom_tags:
+            warnings.append(
+                "Ditemukan sitasi yang tidak berasal dari observasi sesi ini: "
+                + ", ".join(phantom_tags)
+            )
+        if monetary_issue:
+            warnings.append(
+                "Klaim nominal Rupiah tanpa bukti yang cocok telah dihapus sebagai belum terverifikasi."
+            )
+            remaining_meaningful_count = _meaningful_sentence_count(cleaned_answer)
+            remaining_has_verified_citation = any(
+                registry.lookup(tag) is not None
+                for tag in extract_citation_tags(cleaned_answer)
+            )
+            if (
+                original_meaningful_count > 0
+                and remaining_meaningful_count * 2 < original_meaningful_count
+                and not remaining_has_verified_citation
+            ):
+                cleaned_answer = (
+                    "Angka pada jawaban tidak dapat diverifikasi (belum terverifikasi); "
+                    "silakan ulangi pertanyaan agar data terbaru dapat diperiksa."
+                )
+            elif cleaned_answer:
+                cleaned_answer += (
+                    "\n\nCatatan: nominal Rupiah tersebut belum terverifikasi."
+                )
+            else:
+                cleaned_answer = (
+                    "Maaf, klaim nominal Rupiah tidak dapat diverifikasi dan telah dihapus "
+                    "karena belum terverifikasi."
+                )
+        elif not cleaned_answer and phantom_tags:
             cleaned_answer = (
                 "Maaf, jawaban tidak dapat diverifikasi karena rujukan sumber "
                 "tidak cocok dengan bukti yang diterima pada sesi ini."
             )
 
     cleaned_answer = sanitize_output(cleaned_answer)
-    precision = (verified_tag_count / len(raw_tags)) if raw_tags else 1.0
+    precision = (
+        verified_tag_count / len(raw_tags)
+        if raw_tags
+        else (0.0 if monetary_issue else 1.0)
+    )
 
     return CitationAuditResult(
         cleaned_answer=cleaned_answer,

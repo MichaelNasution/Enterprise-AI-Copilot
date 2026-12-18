@@ -24,6 +24,7 @@ from src.citation_guard import (
     EvidenceRecord,
     EvidenceRegistry,
     cari_dokumen_pengetahuan,
+    extract_rupiah_amounts,
     format_rag_context_for_prompt,
     verify_and_clean_citations,
 )
@@ -102,12 +103,13 @@ ATURAN PEMILIHAN SUMBER (OTONOM):
 3. Batas eksekusi adalah maksimal 5 langkah. Jika pertanyaan menggabungkan aturan/regulasi dan data destinasi (hibrid), panggil seluruh alat yang relevan dan saling independen sekaligus dalam 1 putaran (atau segera beralih ke alat MCP yang tersisa pada langkah berikutnya), dan jangan memanggil `cari_dokumen_pengetahuan` lebih dari 2 kali per pertanyaan.
 4. Jika pertanyaan operasional belum menyebut nama lokasi atau anggaran yang dibutuhkan, minta klarifikasi secara singkat dan sopan tanpa menebak.
 5. Jika pertanyaan jelas di luar domain pariwisata/regulasi Danau Toba, tolak dengan santun tanpa memanggil alat bisnis atau mengarang jawaban.
+6. Untuk setiap permintaan BARU tentang penyusunan paket atau perhitungan rute, WAJIB panggil alat terkait lagi pada giliran tersebut. Jangan memakai ulang angka, biaya, atau hasil alat dari giliran sebelumnya sebagai hasil terbaru, kecuali pengguna secara jelas bertanya tentang atau meminta penjelasan/lanjutan atas jawaban sebelumnya.
 
 ATURAN SITASI & KEJUJURAN EPISTEMIK:
 - Setiap klaim peraturan/dokumen WAJIB mengutip ID chunk persis seperti `[D01-c044]` serta menyebut nama dan tahun dokumen.
 - Setiap data tempat, tarif, jam, atau katalog WAJIB mengutip `[MCP:cek_detail_lokasi | <record_id>]` atau `[MCP:cari_katalog_wisata | <record_id>]` serta menegaskan bahwa data berasal dari *snapshot dataset* (bukan API langsung pengelola destinasi hari ini). Saat melaporkan satu lokasi dari `cek_detail_lokasi`, sertakan pula status operasionalnya (mis. `beroperasi`) dan sumber `source_sheet` (mis. `wisata-metadata`).
 - Jika pencarian RAG tidak mengembalikan potongan yang menjawab topik pertanyaan (mis. SOP atau aturan khusus tidak ada di korpus), nyatakan ketiadaan tersebut secara jujur dan JANGAN menyematkan tag sitasi `[Dxx-cyyy]` dari dokumen yang tidak membahas topik tersebut agar panel sitasi tetap kosong.
-- Setiap hasil paket atau rute WAJIB mengutip `[MCP:optimasi_paket_wisata]` atau `[MCP:hitung_rute_optimal]`.
+- Setiap hasil paket atau rute WAJIB dikutip dengan ID yang sesuai. Untuk tiap hasil rute, gunakan ID rute persis yang disertakan pada observasi alat, misalnya `[MCP:hitung_rute_optimal | Balige -> Muara]`; bila ada beberapa hasil rute, jangan gunakan ID generik untuk menggantikan rute tertentu. ID generik `[MCP:hitung_rute_optimal]` hanya kompatibel untuk satu rute dan menunjuk hasil rute terakhir.
 - Untuk rute, gunakan urutan dan jarak dari `segmen` hasil alat. Optimal hanya berlaku pada graf yang dipakai. Sebutkan estimasi per ruas dan tandai total sebagai estimasi bila ada ruas estimasi. Graf m1_baseline adalah simulasi. Jangan menyimpulkan jalur lurus dari pin atau mengarang jalan, pelabuhan, jadwal, waktu tempuh, dan kondisi akses terkini.
 - Jangan pernah mengubah nilai kosong (`tidak tercatat di dataset`) menjadi Rp0, dan bedakan dengan tiket yang memang tercatat `Gratis`.
 - Periksa apakah isi chunk benar-benar menjawab pertanyaan (misalnya tabel proyeksi kunjungan tidak membuktikan harga tiket pantai).
@@ -214,6 +216,7 @@ class AgentRunOptions:
     max_steps: int | None = None
     stream_delay_sec: float = 0.015
     stream_chunk_words: int = 3
+    prior_verified_amounts: frozenset[int] = frozenset()
 
 
 @dataclass
@@ -579,6 +582,7 @@ class TobaReActAgent:
         spans: list[dict[str, Any]],
         actual_model_version: str | None,
         trace_id: str,
+        prior_verified_amounts: frozenset[int] = frozenset(),
         bypass_citation_audit: bool = False,
         time_to_first_event_ms: float = 0.0,
         time_to_first_verified_response_ms: float = 0.0,
@@ -597,7 +601,13 @@ class TobaReActAgent:
                 warnings=[],
             )
         else:
-            audit = verify_and_clean_citations(raw_answer, registry)
+            audit = verify_and_clean_citations(
+                raw_answer,
+                registry,
+                allowed_amounts=(
+                    extract_rupiah_amounts(question) | set(prior_verified_amounts)
+                ),
+            )
             safe_text = sanitize_output(
                 audit.cleaned_answer, extra_secrets=self._runtime_secrets
             )
@@ -691,9 +701,11 @@ class TobaReActAgent:
                     is_error = True
                     span_rec["error"] = True
                     span_rec["error_type"] = type(exc).__name__
+                    span_rec["error_message"] = "Terjadi galat saat menjalankan langkah."
                     obs_text = wrap_tool_observation(
                         tool_name,
-                        f"TOOL_ERROR: Argumen pencarian tidak valid: {exc}",
+                        "TOOL_ERROR: Argumen pencarian tidak valid: "
+                        + sanitize_output(str(exc), extra_secrets=self._runtime_secrets),
                     )
             duration_ms = float(spans[-1]["duration_ms"])
             return (
@@ -713,13 +725,28 @@ class TobaReActAgent:
         structured_payload: dict[str, Any] | None = None
         with trace_span("mcp_tool_call", trace_id, spans, tool=tool_name) as span_rec:
             outcome = await active_mcp.call_tool(tool_name, raw_args)
+            obs_payload = sanitize_output(
+                outcome.text,
+                extra_secrets=self._runtime_secrets,
+            )
             if outcome.is_error:
                 span_rec["error"] = True
                 span_rec["error_type"] = "MCPToolError"
+                span_rec["error_message"] = "Terjadi galat saat menjalankan langkah."
             elif outcome.structured is not None:
                 structured_payload = outcome.structured
-                registry.register_mcp_result(tool_name, outcome.structured)
-            obs_text = wrap_tool_observation(tool_name, outcome.text)
+                registered = registry.register_mcp_result(tool_name, outcome.structured)
+                if tool_name == "hitung_rute_optimal":
+                    route_record = next(
+                        (record for record in registered if record.metadata.get("tool") == tool_name),
+                        None,
+                    )
+                    if route_record is not None:
+                        obs_payload = (
+                            f"{outcome.text}\nID sitasi untuk hasil rute ini: "
+                            f"[{route_record.citation_id}]"
+                        )
+            obs_text = wrap_tool_observation(tool_name, obs_payload)
 
         duration_ms = float(spans[-1]["duration_ms"])
         return (
@@ -768,6 +795,7 @@ class TobaReActAgent:
             spans=spans,
             actual_model_version=actual_model_version,
             trace_id=trace_id,
+            prior_verified_amounts=options.prior_verified_amounts,
             bypass_citation_audit=bypass_citation_audit,
         )
         if force_clarification_status and not registry.all_records() and final_res.answer.rstrip().endswith("?"):
@@ -831,10 +859,9 @@ class TobaReActAgent:
             client = self._get_genai_client()
             mcp_tools = await active_mcp.list_tools()
         except Exception as exc:
-            safe_err = sanitize_output(str(exc), extra_secrets=self._runtime_secrets)
             partial = _build_partial_evidence_answer(
                 (
-                    f"Gagal menginisialisasi layanan LLM atau alat MCP ({type(exc).__name__}: {safe_err}). "
+                    f"Gagal menginisialisasi layanan LLM atau alat MCP ({type(exc).__name__}). "
                     "Anda dapat mencoba kembali beberapa saat lagi atau beralih ke mode RAG-Only (Offline) "
                     "di sidebar untuk tetap menelusuri dokumen secara luring."
                 ),
@@ -918,10 +945,9 @@ class TobaReActAgent:
                         actual_model_version = str(reported_ver)
                         span_rec["actual_model_version"] = actual_model_version
             except Exception as exc:
-                safe_err = sanitize_output(str(exc), extra_secrets=self._runtime_secrets)
                 partial = _build_partial_evidence_answer(
                     (
-                        f"Gagal menghubungi model Gemini ({type(exc).__name__}: {safe_err}). "
+                        f"Gagal menghubungi model Gemini ({type(exc).__name__}). "
                         "Anda dapat mencoba kembali beberapa saat lagi atau beralih ke mode RAG-Only (Offline) "
                         "di sidebar untuk menelusuri dokumen regulasi dan fakta secara luring."
                     ),

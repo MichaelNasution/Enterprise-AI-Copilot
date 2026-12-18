@@ -124,6 +124,55 @@ def test_display_normalizes_snapshot_disclaimer_without_changing_raw_text():
     )
 
 
+def test_disclaimer_normalization_preserves_currency_and_formatted_numbers():
+    raw = (
+        "Tarif Rp5.000 hingga Rp10.000 dan biaya 1.000.000 serta jarak 75,42 "
+        "menurut snapshot dataset internal."
+    )
+    shown = format_answer_for_display(raw)
+    for value in ("Rp5.000", "Rp10.000", "1.000.000", "75,42"):
+        assert value in shown
+    assert "Catatan: tarif dan status berasal dari data pariwisata kami" in shown
+
+
+def test_citation_chip_punctuation_has_no_leading_space():
+    rec = _rec()
+    shown = format_answer_for_display(
+        "Rute selesai [MCP:hitung_rute_optimal] .",
+        [rec],
+        interactive_citations=True,
+    )
+    assert "</a>." in shown
+    assert "</a> ." not in shown
+
+
+def test_generic_route_citation_resolves_to_latest_unique_record():
+    routes = [
+        EvidenceRecord(
+            citation_id="MCP:hitung_rute_optimal | Balige -> Muara",
+            source_kind="mcp_tool",
+            label="Balige ke Muara",
+            excerpt="Balige -> Muara",
+            metadata={"tool": "hitung_rute_optimal"},
+        ),
+        EvidenceRecord(
+            citation_id="MCP:hitung_rute_optimal | Muara -> Parapat",
+            source_kind="mcp_tool",
+            label="Muara ke Parapat",
+            excerpt="Muara -> Parapat",
+            metadata={"tool": "hitung_rute_optimal"},
+        ),
+    ]
+    shown = format_answer_for_display(
+        "Rute terakhir [MCP:hitung_rute_optimal]",
+        routes,
+        interactive_citations=True,
+    )
+    assert "toba-inline-cite'>[1]</a>" in shown
+    assert "Muara -&gt; Parapat" in shown
+    assert "Balige -> Muara" not in shown
+
+
 def test_display_shows_each_distinct_route_banner():
     routes = [
         {"kind": "route", "lintasan": ["Balige", "Muara"]},

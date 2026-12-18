@@ -65,10 +65,18 @@ _JARGON_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 _SOFT_WRAP_RE = re.compile(r"(?<=[^\s])[ \t]*\n(?=[A-Za-z(\"'])")
+_DISCLAIMER_SENTENCE_PART_RE = r"(?:[^.!?\n]|\.(?=\d))*"
 _DISCLAIMER_VARIANT_RE = re.compile(
-    r"(?i)(?:catatan:\s*)?[^.!?\n]*"
-    r"(?:snapshot|data pariwisata kami|data internal|dataset internal)"
-    r"[^.!?\n]*(?:[.!?]|$)"
+    r"(?i)(?:catatan:\s*)?"
+    + _DISCLAIMER_SENTENCE_PART_RE
+    + r"(?:snapshot|data pariwisata kami|data internal|dataset internal)"
+    + _DISCLAIMER_SENTENCE_PART_RE
+    + r"(?:[.!?](?=\s|$)|$)"
+)
+_NUMERIC_TOKEN_RE = re.compile(r"\d(?:[\d.,]*\d)?")
+_STANDARD_DISCLAIMER = (
+    "Catatan: tarif dan status berasal dari data pariwisata kami, "
+    "bukan data langsung pengelola, dan dapat berubah."
 )
 
 
@@ -93,11 +101,13 @@ def humanize_jargon(text: str) -> str:
 
 def normalize_disclaimer(text: str) -> str:
     """Seragamkan catatan batas data hanya pada teks yang akan ditampilkan."""
-    return _DISCLAIMER_VARIANT_RE.sub(
-        "Catatan: tarif dan status berasal dari data pariwisata kami, "
-        "bukan data langsung pengelola, dan dapat berubah.",
-        str(text or ""),
-    )
+    def _normalize(match: re.Match[str]) -> str:
+        sentence = match.group(0)
+        if _NUMERIC_TOKEN_RE.search(sentence):
+            return f"{sentence.rstrip()}\n\n{_STANDARD_DISCLAIMER}"
+        return _STANDARD_DISCLAIMER
+
+    return _DISCLAIMER_VARIANT_RE.sub(_normalize, str(text or ""))
 
 
 _CHIP_RE = re.compile(r"<a href='#toba-cite-(\d+)' class='toba-inline-cite'>\[\d+\]</a>|\[(\d+)\]")
@@ -165,10 +175,11 @@ def default_session_metrics() -> dict[str, Any]:
 
 def sanitize_ui_error(message: str, extra_secrets: tuple[str, ...] = ()) -> str:
     """Samarkan kunci rahasia, PII, serta jalur berkas sistem lokal sebelum tampil di UI."""
-    cleaned = sanitize_output(str(message or ""), extra_secrets=extra_secrets)
+    cleaned = str(message or "")
     cleaned = _FILE_URI_RE.sub("[LOCAL_PATH]", cleaned)
     cleaned = _WIN_PATH_RE.sub("[LOCAL_PATH]", cleaned)
     cleaned = _POSIX_FILE_RE.sub("[LOCAL_PATH]", cleaned)
+    cleaned = sanitize_output(cleaned, extra_secrets=extra_secrets)
     return cleaned.strip()
 
 
@@ -210,6 +221,11 @@ def format_answer_for_display(
 
     if citations:
         by_id = {rec.citation_id.strip(): rec for rec in citations if rec.citation_id.strip()}
+        route_records = [
+            rec for rec in citations if rec.metadata.get("tool") == "hitung_rute_optimal"
+        ]
+        if route_records:
+            by_id["MCP:hitung_rute_optimal"] = route_records[-1]
         if by_id:
             def _replace_cite(match: re.Match[str]) -> str:
                 raw_id = match.group(1).strip()
@@ -235,6 +251,8 @@ def format_answer_for_display(
             else:
                 text = re.sub(r"(\[\d+\])(?:[ \t]*\1)+", r"\1", text)
             text = _thin_repeated_chips(text)
+
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
 
     blocks: list[str] = []
     route_payloads = [

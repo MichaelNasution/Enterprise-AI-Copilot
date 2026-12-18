@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp.exceptions import ToolError
 from gradio_client import Client
 from gradio_client.exceptions import AppError
 from matplotlib.figure import Figure
@@ -22,6 +23,7 @@ from src.citation_guard import CitationAuditResult, EvidenceRecord
 from src.map_viz import (
     build_google_maps_url,
     extract_map_payload_from_tool,
+    render_toba_map_collection_html,
     render_toba_map_html,
 )
 from src.mcp_service import ManagedMCPService
@@ -431,6 +433,15 @@ def test_map_and_stats_viz_rendering():
     payload_ferry = extract_map_payload_from_tool("hitung_rute_optimal", res_ferry)
     _, card_ferry = render_toba_map_html(payload_ferry, graph_mode="extended")
     assert "Estimasi" in card_ferry or "estimasi" in card_ferry
+    all_maps, all_cards = render_toba_map_collection_html(
+        [payload_road, payload_ferry],
+        graph_mode="extended",
+    )
+    assert all_maps.count("<iframe") == 2
+    assert all_maps.count("class='toba-turn-map'") == 2
+    assert all_cards.count("class='toba-turn-map-metrics'") == 2
+    assert "75.42 km" in all_cards
+    assert "Estimasi" in all_cards or "estimasi" in all_cards
 
     assert build_google_maps_url([]) is None
     single_url = build_google_maps_url([{"lat": 2.66, "lon": 98.93}])
@@ -442,6 +453,26 @@ def test_map_and_stats_viz_rendering():
     assert stats["with_coords"] >= 300
     assert isinstance(build_tourism_distribution_figure(stats), Figure)
     assert isinstance(build_algorithm_comparison_figure(res_road.get("perbandingan_algoritma")), Figure)
+
+
+@pytest.mark.parametrize(
+    "invalid_args",
+    [
+        {"algoritma": "dijkstra"},
+        {"algoritma": []},
+        {"mode_graf": "unknown"},
+        {"mode_graf": []},
+        {"batas_jarak_km": float("nan")},
+        {"batas_jarak_km": float("inf")},
+    ],
+)
+def test_route_handler_rejects_invalid_modes_and_non_finite_distance(invalid_args):
+    with pytest.raises(ToolError):
+        hitung_rute_optimal(
+            "Balige",
+            ["Muara"],
+            **invalid_args,
+        )
 
 
 def test_folium_map_has_connection_fallback_with_route_text():

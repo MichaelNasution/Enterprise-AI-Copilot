@@ -28,9 +28,17 @@ from agent_core import (  # noqa: E402
     TobaReActAgent,
 )
 from src.build_operational_db import DEFAULT_DB_PATH  # noqa: E402
-from src.citation_guard import CitationAuditResult, EvidenceRecord  # noqa: E402
+from src.citation_guard import (  # noqa: E402
+    CitationAuditResult,
+    EvidenceRecord,
+    extract_verified_evidence_amounts,
+)
 from src.guardrails import PromptInjectionError, wrap_user_input  # noqa: E402
-from src.map_viz import extract_map_payload_from_tool, render_toba_map_html  # noqa: E402
+from src.map_viz import (  # noqa: E402
+    extract_map_payload_from_tool,
+    render_toba_map_collection_html,
+    render_toba_map_html,
+)
 from src.mcp_service import ManagedMCPService, get_system_health  # noqa: E402
 from src.retriever import get_default_retriever  # noqa: E402
 from src.stats_viz import (  # noqa: E402
@@ -1708,6 +1716,8 @@ def _build_metrics_record(res: AgentResponse) -> dict[str, Any]:
     tokens = (res.telemetry_summary or {}).get("tokens") or {}
     if res.citation_audit.has_phantom_citations:
         cite_status = f"Peringatan ({len(res.citation_audit.phantom_citations)} fantom dihapus)"
+    elif res.citation_audit.warnings:
+        cite_status = "Peringatan (klaim belum terverifikasi dihapus)"
     elif res.citations:
         cite_status = f"Terverifikasi ({len(res.citations)} bukti, presisi {res.citation_audit.citation_precision:.2f})"
     else:
@@ -1830,10 +1840,17 @@ def build_app(
             "total_output_tokens": int(session_metrics.get("total_output_tokens", 0)),
             "total_tokens": int(session_metrics.get("total_tokens", 0)),
             "last_metrics": session_metrics.get("last_metrics"),
+            "verified_rupiah_amounts": sorted(
+                {
+                    int(amount)
+                    for amount in session_metrics.get("verified_rupiah_amounts", [])
+                }
+            ),
         }
         local_map = last_map
         turn_map: dict[str, Any] | None = None
         turn_route_maps: list[dict[str, Any]] = []
+        turn_map_payloads: list[dict[str, Any]] = []
         collected_steps: list[Any] = []
         verified_citations: list[EvidenceRecord] = []
         latest_audit: CitationAuditResult | None = None
@@ -1941,6 +1958,8 @@ def build_app(
                 if extracted is not None:
                     local_map = extracted
                     turn_map = extracted
+                    if extracted not in turn_map_payloads:
+                        turn_map_payloads.append(extracted)
                     if extracted.get("kind") == "route":
                         route_key = (
                             tuple(extracted.get("lintasan") or []),
@@ -1957,9 +1976,15 @@ def build_app(
                         }
                         if route_key not in known_route_keys:
                             turn_route_maps.append(extracted)
-                    map_iframe_html, route_card_html = render_toba_map_html(
-                        local_map, graph_mode=graph_mode
-                    )
+                    if len(turn_route_maps) > 1:
+                        map_iframe_html, route_card_html = render_toba_map_collection_html(
+                            turn_map_payloads,
+                            graph_mode=graph_mode,
+                        )
+                    else:
+                        map_iframe_html, route_card_html = render_toba_map_html(
+                            local_map, graph_mode=graph_mode
+                        )
                     if extracted.get("kind") == "route" and extracted.get("perbandingan_algoritma"):
                         comp_fig_val = build_algorithm_comparison_figure(
                             extracted["perbandingan_algoritma"],
@@ -2019,6 +2044,10 @@ def build_app(
                 final_response = ev.get("response")
 
         if final_response is not None:
+            local_metrics["verified_rupiah_amounts"] = sorted(
+                set(local_metrics["verified_rupiah_amounts"])
+                | extract_verified_evidence_amounts(final_response.citations)
+            )
             trace_md_val = render_thought_trace_md(final_response.steps)
             cites_html_val = render_citations_html(
                 final_response.citations, final_response.citation_audit
@@ -2374,6 +2403,12 @@ def build_app(
                 max_steps=int(max_steps),
                 stream_delay_sec=stream_delay_sec,
                 stream_chunk_words=3,
+                prior_verified_amounts=frozenset(
+                    int(amount)
+                    for amount in (session_metrics or {}).get(
+                        "verified_rupiah_amounts", []
+                    )
+                ),
             )
             async for out in _consume_agent_stream(
                 agent.astream_events(clean_msg, history=list(agent_hist or []), options=options),

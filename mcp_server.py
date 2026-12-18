@@ -695,7 +695,21 @@ def hitung_rute_optimal(
     ] = "auto",
 ) -> dict[str, Any]:
     """Hitung rute terpendek multi-destinasi di kawasan Toba menggunakan A* atau UCS (Milestone 1 & 5)."""
-    if batas_jarak_km < 1.0:
+    if not isinstance(algoritma, str) or algoritma not in ("astar", "ucs"):
+        raise ToolError("algoritma harus bernilai 'astar' atau 'ucs'.")
+    if not isinstance(mode_graf, str) or mode_graf not in (
+        "auto",
+        "extended",
+        "m1_baseline",
+    ):
+        raise ToolError("mode_graf harus bernilai 'auto', 'extended', atau 'm1_baseline'.")
+    try:
+        max_distance_km = float(batas_jarak_km)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ToolError("batas_jarak_km harus berupa angka yang finite.") from exc
+    if not math.isfinite(max_distance_km):
+        raise ToolError("batas_jarak_km harus berupa angka yang finite.")
+    if max_distance_km < 1.0:
         raise ToolError("batas_jarak_km minimal bernilai 1.0 kilometer.")
     if not daftar_tujuan or len(daftar_tujuan) > 5:
         raise ToolError("daftar_tujuan wajib memuat 1 sampai 5 simpul destinasi tujuan.")
@@ -724,9 +738,9 @@ def hitung_rute_optimal(
 
     search_fn = a_star_search if algoritma == "astar" else uniform_cost_search
     t0 = time.perf_counter()
-    result = search_fn(graph, start_node, targets, float(batas_jarak_km))
+    result = search_fn(graph, start_node, targets, max_distance_km)
     compute_ms = round((time.perf_counter() - t0) * 1000.0, 4)
-    comparison = compare_route_algorithms(graph, start_node, targets, float(batas_jarak_km))
+    comparison = compare_route_algorithms(graph, start_node, targets, max_distance_km)
 
     source_note = (
         "Perhitungan rute menggunakan algoritma A*/UCS internal (Milestone 1) pada graf diperluas "
@@ -743,12 +757,12 @@ def hitung_rute_optimal(
             "algoritma": algoritma,
             "titik_awal": start_node,
             "daftar_tujuan": targets,
-            "batas_jarak_km": batas_jarak_km,
+            "batas_jarak_km": max_distance_km,
             "waktu_komputasi_ms": compute_ms,
             "perbandingan_algoritma": comparison,
             "pesan": (
                 f"Tidak ditemukan rute mengunjungi {', '.join(targets)} dari {start_node} "
-                f"dalam batas jarak {batas_jarak_km:.1f} km pada graf {selected_mode}."
+                f"dalam batas jarak {max_distance_km:.1f} km pada graf {selected_mode}."
             ),
             "catatan_sumber": source_note,
         }
@@ -783,8 +797,8 @@ def hitung_rute_optimal(
         "segmen": segments,
         "ringkasan_sumber_jarak": distance_summary,
         "total_jarak_km": total_km,
-        "batas_jarak_km": batas_jarak_km,
-        "sisa_batas_km": round(float(batas_jarak_km) - total_km, 2),
+        "batas_jarak_km": max_distance_km,
+        "sisa_batas_km": round(max_distance_km - total_km, 2),
         "node_terekspansi": result.expanded,
         "waktu_komputasi_ms": compute_ms,
         "skala_heuristik_rho": round(graph.min_edge_to_haversine_ratio(), 4),

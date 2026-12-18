@@ -544,3 +544,30 @@ def render_toba_map_html(
         str(point.get("display_name", "-")) for point in coords
     ]
     return _wrap_folium_iframe(fmap, fallback_items=fallback_items), metrics_html
+
+
+def render_toba_map_collection_html(
+    map_payloads: list[dict[str, Any]],
+    *,
+    graph_mode: str = "extended",
+) -> tuple[str, str]:
+    """Renderel seluruh payload peta dalam satu giliran, termasuk beberapa hasil rute."""
+    if not map_payloads:
+        return render_toba_map_html(None, graph_mode=graph_mode)
+    if len(map_payloads) == 1:
+        return render_toba_map_html(map_payloads[0], graph_mode=graph_mode)
+
+    map_sections: list[str] = []
+    metric_sections: list[str] = []
+    for index, payload in enumerate(map_payloads, start=1):
+        map_html, metrics_html = render_toba_map_html(payload, graph_mode=graph_mode)
+        heading = "Rute" if payload.get("kind") == "route" else "Peta"
+        map_sections.append(
+            "<section class='toba-turn-map'>"
+            f"<h3>{heading} {index}</h3>{map_html}</section>"
+        )
+        metric_sections.append(
+            "<section class='toba-turn-map-metrics'>"
+            f"<h3>{heading} {index}</h3>{metrics_html}</section>"
+        )
+    return "\n".join(map_sections), "\n".join(metric_sections)
