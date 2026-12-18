@@ -46,6 +46,7 @@ from src.ui_helpers import (  # noqa: E402
     format_answer_for_display,
     format_enterprise_response,
     format_inline_trace_lines,
+    format_streaming_answer,
     friendly_tool_label,
     render_citations_html,
     render_confirmation_card_md,
@@ -1502,7 +1503,7 @@ html:not([data-theme="light"]) .dark .toba-header-bar .toba-icon-moon {
     var mapLink = target.closest('a[href="#toba-open-map"]');
     if (mapLink) {
       ev.preventDefault();
-      ensureRightPanelTab('Peta & Rute');
+      ensureRightPanelTab('Peta');
       return;
     }
 
@@ -1987,7 +1988,7 @@ def build_app(
                 streamed_answer += str(ev.get("text") or "")
                 local_msgs = _set_turn(
                     build_activity_message(collected_steps, is_pending=False, run_id=run_id),
-                    streamed_answer,
+                    format_streaming_answer(streamed_answer, verified_citations),
                 )
                 yield _pack_outputs()
 
@@ -2575,16 +2576,16 @@ def build_app(
                 )
                 algo_dropdown = gr.Dropdown(
                     choices=[
-                        ("A* (Heuristik Optimal)", "astar"),
-                        ("UCS (Uniform Cost)", "ucs"),
+                        ("A* (optimal)", "astar"),
+                        ("UCS (biaya seragam)", "ucs"),
                     ],
                     value="astar",
                     label="Algoritma Pencarian Rute",
                 )
                 graph_dropdown = gr.Dropdown(
                     choices=[
-                        ("Graf 18 Simpul", "extended"),
-                        ("Graf 7 Simpul (Baseline)", "m1_baseline"),
+                        ("18 simpul (lengkap)", "extended"),
+                        ("7 simpul (dasar)", "m1_baseline"),
                     ],
                     value="extended",
                     label="Topologi Graf Rute",
@@ -2605,7 +2606,7 @@ def build_app(
         with gr.Sidebar(
             label="Peta, Sumber & Detail",
             open=False,
-            width=380,
+            width=420,
             position="right",
             elem_classes=["toba-right-sidebar"],
         ):
@@ -2617,12 +2618,12 @@ def build_app(
                 "</div>"
             )
             with gr.Tabs(elem_classes=["toba-panel-tabs"]):
-                with gr.Tab("Peta & Rute"):
+                with gr.Tab("Peta"):
                     map_html = gr.HTML(init_map_html)
                     route_metrics_html = gr.HTML(init_route_html)
                 with gr.Tab("Sumber"):
                     citations_html = gr.HTML(render_citations_html([], None))
-                with gr.Tab("Detail Teknis"):
+                with gr.Tab("Teknis"):
                     mcp_status_html = gr.HTML(init_status_html)
                     observability_html = gr.HTML(init_obs_html)
                     with gr.Accordion("Jejak Penalaran Lengkap", open=False):
@@ -2871,6 +2872,7 @@ def main() -> None:
             server_name=host,
             server_port=port,
             share=False,
+            footer_links=[],
             theme=build_theme(),
             css=CUSTOM_CSS,
             head=LAYOUT_HEAD_HTML,

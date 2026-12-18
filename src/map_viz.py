@@ -366,7 +366,7 @@ def render_toba_map_html(
         path_text = html.escape(str(map_payload.get("lintasan_teks") or ""))
         summary = map_payload.get("ringkasan_sumber_jarak") or {}
         verif_badges = _format_verif_badge(summary)
-        total_label = "Estimasi Total M1" if summary.get("segmen_estimasi") else "Total Jarak M1"
+        total_label = "Estimasi Total Jarak" if summary.get("segmen_estimasi") else "Total Jarak"
 
         comp = map_payload.get("perbandingan_algoritma") or {}
         astar_info = comp.get("astar") or {}

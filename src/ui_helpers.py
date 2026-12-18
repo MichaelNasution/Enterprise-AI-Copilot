@@ -19,6 +19,78 @@ _FILE_URI_RE = re.compile(r"file:///[^\s'\",;<>()]+", re.IGNORECASE)
 _INLINE_PM_RE = re.compile(r"\$\\pm\$|\\pm\b")
 _RAW_CITE_RE = re.compile(r"\[([^\[\]]+)\]")
 
+# Simbol LaTeX yang kerap ditulis model; delimiter inline "$" tidak diaktifkan di gr.Chatbot.
+_LATEX_SYMBOLS: dict[str, str] = {
+    "rightarrow": "→",
+    "to": "→",
+    "longrightarrow": "→",
+    "leftarrow": "←",
+    "leftrightarrow": "↔",
+    "approx": "≈",
+    "times": "×",
+    "geq": "≥",
+    "ge": "≥",
+    "leq": "≤",
+    "le": "≤",
+    "neq": "≠",
+    "cdot": "·",
+    "pm": "±",
+}
+_LATEX_SYMBOL_RE = re.compile(
+    r"\$?\\(" + "|".join(sorted(_LATEX_SYMBOLS, key=len, reverse=True)) + r")(?![A-Za-z])\$?"
+)
+_LATEX_PERCENT_RE = re.compile(r"\\%")
+
+# Identitas teknis dari keluaran alat yang tidak ramah pengguna awam.
+_JARGON_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"`?estimated_ferry_crossing`?"), "estimasi penyeberangan feri"),
+    (re.compile(r"`?osrm_verified_road`?"), "jalan darat terverifikasi OSRM"),
+    (re.compile(r"\s*\((?:Milestone|M)\s*\d+(?:\s*/\s*\d+)?\)"), ""),
+    (re.compile(r"\b[Gg]raf simulasi internal\b"), "graf jaringan Toba Copilot"),
+)
+
+
+def clean_inline_latex(text: str) -> str:
+    """Ubah simbol LaTeX inline (mis. $\\rightarrow$) menjadi karakter Unicode agar tidak tampil mentah."""
+    cleaned = _LATEX_SYMBOL_RE.sub(lambda m: _LATEX_SYMBOLS[m.group(1)], str(text or ""))
+    return _LATEX_PERCENT_RE.sub("%", cleaned)
+
+
+def humanize_jargon(text: str) -> str:
+    """Ganti identitas teknis internal dengan istilah yang mudah dipahami pengguna."""
+    cleaned = str(text or "")
+    for pattern, replacement in _JARGON_REPLACEMENTS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned
+
+
+_CHIP_RE = re.compile(r"<a href='#toba-cite-(\d+)' class='toba-inline-cite'>\[\d+\]</a>|\[(\d+)\]")
+
+
+def _thin_repeated_chips(text: str, min_repeats: int = 3) -> str:
+    """Per paragraf, pertahankan chip sitasi pertama bila nomor yang sama berulang >= min_repeats kali."""
+    paragraphs = re.split(r"(\n\s*\n)", text)
+    for idx, block in enumerate(paragraphs):
+        counts: dict[str, int] = {}
+        for m in _CHIP_RE.finditer(block):
+            counts[m.group(1) or m.group(2)] = counts.get(m.group(1) or m.group(2), 0) + 1
+        repeated = {n for n, c in counts.items() if c >= min_repeats}
+        if not repeated:
+            continue
+        seen: set[str] = set()
+
+        def _keep(m: re.Match[str]) -> str:
+            num = m.group(1) or m.group(2)
+            if num not in repeated:
+                return m.group(0)
+            if num in seen:
+                return ""
+            seen.add(num)
+            return m.group(0)
+
+        paragraphs[idx] = _CHIP_RE.sub(_keep, block)
+    return "".join(paragraphs)
+
 _TOOL_LABELS: dict[str, tuple[str, str]] = {
     "cari_dokumen_pengetahuan": ("Pencarian Dokumen (RAG)", "Pencarian regulasi & SOP wisata"),
     "cek_detail_lokasi": ("Detail Lokasi", "Tarif, jam buka & fasilitas wisata"),
@@ -69,6 +141,15 @@ def friendly_tool_label(tool_name: str) -> str:
     return _FRIENDLY_ACTIVITY_LABELS.get(str(tool_name or ""), f"Menjalankan {tool_name or 'alat'}")
 
 
+def format_streaming_answer(partial: str, citations: list[EvidenceRecord] | None = None) -> str:
+    """Format teks parsial saat streaming: tutup tag sitasi yang terpotong dan ubah ke chip bernomor."""
+    text = str(partial or "")
+    last_open = text.rfind("[")
+    if last_open != -1 and "]" not in text[last_open:]:
+        text = text[:last_open].rstrip()
+    return format_answer_for_display(text, citations, interactive_citations=True)
+
+
 def format_answer_for_display(
     answer: str,
     citations: list[EvidenceRecord] | None = None,
@@ -77,7 +158,7 @@ def format_answer_for_display(
     interactive_citations: bool = False,
 ) -> str:
     """Rapikan sitasi mentah [MCP:...]/[chunk_id] menjadi rujukan bernomor dan bersihkan LaTeX inline."""
-    text = _INLINE_PM_RE.sub("±", str(answer or "").strip())
+    text = humanize_jargon(clean_inline_latex(_INLINE_PM_RE.sub("±", str(answer or "").strip())))
     if not text:
         return text
 
@@ -110,6 +191,7 @@ def format_answer_for_display(
                 )
             else:
                 text = re.sub(r"(\[\d+\])(?:[ \t]*\1)+", r"\1", text)
+            text = _thin_repeated_chips(text)
 
     blocks: list[str] = []
     if map_payload and map_payload.get("kind") == "route":
@@ -186,7 +268,7 @@ def build_activity_message(
 
     if is_pending and status_text:
         if not lines:
-            lines.append(f"- {sanitize_ui_error(status_text)}")
+            lines.append("- Menunggu respons model dan alat…")
         title = sanitize_ui_error(status_text)
     elif valid_steps:
         title = f"Aktivitas asisten ({len(valid_steps)} langkah)"
