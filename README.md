@@ -8,7 +8,7 @@
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-HNSW%20Cosine-FF6F00?style=for-the-badge)](https://www.trychroma.com/)
 [![Model](https://img.shields.io/badge/SBERT-Multilingual%20MiniLM%20L12-00897B?style=for-the-badge)](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
 [![FastMCP](https://img.shields.io/badge/FastMCP-stdio%20JSON--RPC-1E88E5?style=for-the-badge)](https://gofastmcp.com/)
-[![Tests](https://img.shields.io/badge/Pytest-114%20Passed-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#pengujian-dan-reproduksi)
+[![Tests](https://img.shields.io/badge/Pytest-127%20Offline%20%2B%2010%20Online-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#pengujian-dan-reproduksi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F7DF1E?style=for-the-badge)](LICENSE)
 
 *Dikembangkan untuk Mata Kuliah **10S3001 Kecerdasan Buatan (+P)** — Program Studi Sistem Informasi, **Institut Teknologi Del***
@@ -31,7 +31,7 @@
 > 🟢 **Milestone 2 (W04)** &nbsp;`[SELESAI]`&nbsp; : Business Constraint Optimization Problem (CSP / GAC + MRV)  
 > 🟢 **Milestone 3 (W07)** &nbsp;`[SELESAI]`&nbsp; : Knowledge Base Korpus & ChromaDB Persistent Vector Search (3.308 chunk, 12 dokumen + 404 record)  
 > 🟢 **Milestone 4 (W11)** &nbsp;`[SELESAI]`&nbsp; : Agentic RAG Pipeline (`chat.py`, `agent_core.py`, FastMCP `stdio`, SQLite operasional, Guardrails, Golden Set 11/12 lulus; S06 terbuka)  
-> ⚪ **Milestone 5 (W13)** &nbsp;`[PLANNED]`&nbsp; : Interactive Web Application & Analytics Dashboard (Gradio)
+> 🟢 **Milestone 5 (W13)** &nbsp;`[SELESAI]`&nbsp; : Interactive Web Application, Peta Folium, HITL & Analytics Dashboard (`app.py`, Gradio `6.27.0`)
 >
 > *Antarmuka aktif saat ini adalah **CLI `chat.py`**. Pengayaan data lanjutan ([`data-needs/laporan_kebutuhan_data.md`](data-needs/laporan_kebutuhan_data.md)) dan penyusunan laporan PDF Milestone 4 dikerjakan oleh tim.*
 
@@ -258,6 +258,36 @@ Enterprise-AI-Copilot/
     └── milestone4_plan.md         # Rencana implementasi bertahap Milestone 4
 ```
 
+### **Milestone 5 — Antarmuka Web Interaktif, Peta Folium, HITL & Evaluasi Online**
+
+```text
+Enterprise-AI-Copilot/
+├── app.py                         # Dashboard web Gradio 6.27.0 (sidebar, 2 kolom, streaming, HITL, peta & statistik)
+├── data/
+│   └── toba_route_graph.json      # Graf 18 simpul dan 50 ruas berarah (46 jalan OSRM + 4 estimasi feri)
+├── src/
+│   ├── build_route_graph.py       # Pembangun graf dari koordinat SQLite, jarak dan geometri OSRM
+│   ├── route_graph.py             # Loader graf M5 (extended/m1_baseline) + pembanding A* vs UCS
+│   ├── mcp_service.py             # Pembungkus FastMCP aman-konkurensi (asyncio.Lock, auto-reconnect) & health check
+│   ├── map_viz.py                 # Peta interaktif Folium OpenStreetMap (iframe srcdoc), badge OSRM/estimasi & Google Maps URL
+│   ├── stats_viz.py               # Grafik Matplotlib sebaran 404 record SQLite & efisiensi A* vs UCS
+│   └── ui_helpers.py              # Sanitasi XSS/path/API key, formatter <details>, Thought Trace, Sitasi & 10 metrik Observability
+├── analysis/
+│   ├── evaluate_m5_online.py      # Runner smoke test Gemini + 9 skenario integrasi end-to-end M5 (Online)
+│   ├── m5_gemini_smoke_test.json  # Bukti smoke test koneksi Gemini API M5
+│   ├── m5_online_eval.json        # Hasil terstruktur & telemetri 9 skenario online M5
+│   ├── m5_online_eval_summary.csv # Ringkasan CSV evaluasi online M5
+│   └── m5_online_eval_report.md   # Laporan ringkas Markdown evaluasi online M5
+├── tests/
+│   ├── test_route_graph.py        # Unit test graf rute 18 simpul, Bukit Pahoda (Balige) & Bukit Holbung
+│   ├── test_app.py                # Unit & integrasi offline UI/HITL/isolasi 2 sesi gradio_client (Tier 1–3)
+│   └── test_m5_online.py          # Rangkaian uji @pytest.mark.online (terpisah dari pytest default)
+├── data-needs/
+│   └── panduan_demo_dan_laporan_m5.md # Naskah live demo <=3 menit, outline Bab V & checklist manual tim
+└── docs/
+    └── milestone5_plan.md         # Cetak biru arsitektur, UX Toba Editorial & QA Milestone 5
+```
+
 ### **Fondasi Proyek & Konfigurasi**
 
 ```text
@@ -328,6 +358,13 @@ Pada Milestone 4, seluruh mesin M1–M3 dihubungkan dalam satu agen ReAct berbas
 * **FastMCP `stdio` (`mcp_server.py`)**: Mengekspos 4 alat bisnis (`cek_detail_lokasi`, `cari_katalog_wisata`, `optimasi_paket_wisata`, `hitung_rute_optimal`) dengan kontrak ketat perbedaan harga `NULL` vs `Rp0`.
 * **Audit Sitasi & Guardrails**: Setiap klaim sumber wajib merujuk ID bukti yang terekam pada `EvidenceRegistry` (`[Dxx-cyyy]`, `[R-...]`, `[MCP:nama_alat | ID]`); tag sitasi tanpa bukti nyata akan dihapus dan diberi peringatan.
 * **Telemetri & Golden Set**: Setiap eksekusi merekam `trace_id`, span (`llm_call`, `rag_retrieval`, `mcp_tool_call`), latensi, dan token, lalu dievaluasi pada 12 skenario Golden Set (`S01`–`S12`).
+
+### Antarmuka Web Interaktif Gradio & Pengayaan Sistem (Milestone 5)
+
+Pada Milestone 5, seluruh mesin M1–M4 disajikan ke dalam antarmuka web **Gradio `6.27.0`** (`app.py`) dengan identitas visual *Toba Lake & Ulos Editorial*:
+* **Hybrid Streaming & Transparansi**: Event aktivitas agen/alat dan *Thought Trace* mengalir real-time melalui `TobaReActAgent.astream_events()`, sementara teks jawaban akhir hanya dialirkan per potongan setelah melewati `verify_and_clean_citations()` dan `sanitize_output()` (dengan dukungan blok `<details>` opsional). Panel kanan selalu menampilkan **Thought Trace**, **Sitasi Terverifikasi (aman-XSS)**, dan **10 metrik Observability aktual**.
+* **Dua Mode Operasional & Dual HITL**: Sidebar menyediakan peralihan antara **Full Agent (Online)** (default, Gemini + FastMCP + RAG nyata) dan **RAG-Only (Offline)** (ChromaDB M3 lokal tanpa kuota Gemini), serta kendali HITL terpadu (**Mode Otomatis** dan **Mode Konfirmasi** yang menjeda eksekusi `optimasi_paket_wisata` / `hitung_rute_optimal` untuk ubah parameter, **Setujui & Jalankan**, atau **Batal** per sesi `gr.State`).
+* **Graf Rute Diperluas 18 Simpul & Visualisasi Peta Folium (`src/route_graph.py`, `src/map_viz.py`)**: Menjaga baseline M1 7 simpul (`search.py`) tetap utuh sementara memperluas jaringan wisata menjadi 18 simpul (termasuk **Bukit Holbung** serta koreksi koordinat **Bukit Pahoda** ke Balige) dengan **23 pasang ruas jalan OSRM** dan **2 pasang ruas estimasi feri**, lengkap dengan perbandingan langsung **A\* vs UCS**, statistik 404 record SQLite, serta tombol eksternal **Buka di Google Maps**.
 
 ---
 
@@ -459,7 +496,10 @@ Kedua perintah builder/ingestion di atas memakai **path default** dan tidak memb
 uv run --locked python -m src.check_db
 uv run --locked python chat.py --rag-only --once "tarif retribusi tempat rekreasi dan sarana olah raga"
 
-# Mulai chat agen AI penuh (CLI menjalankan server MCP otomatis)
+# Mulai antarmuka web interaktif Gradio (http://127.0.0.1:7860)
+uv run --locked python app.py
+
+# Mulai chat agen AI penuh di terminal (CLI menjalankan server MCP otomatis)
 uv run --locked python chat.py
 
 # Opsional: jalankan modul standalone M1, M2, dan eksperimen akademik M3
@@ -577,6 +617,27 @@ Setiap respons agen terdiri atas 4 bagian:
 | `MAX_STEPS_EXCEEDED` | Batas putaran tercapai; pecah atau perjelas pertanyaan |
 | `DUPLICATE_ACTION_ABORTED` | Aksi berulang dihentikan; perjelas pertanyaan/sumber |
 
+---
+
+## 🌐 Antarmuka Web Interaktif (`app.py`)
+
+Jalankan purwarupa web Gradio secara lokal (mendukung isolasi sesi independen via `gr.State`):
+
+```console
+uv run --locked python app.py
+```
+
+Buka [http://127.0.0.1:7860](http://127.0.0.1:7860). Jika Toba Copilot sudah aktif, perintah yang sama akan menampilkan alamat server yang sedang berjalan. Untuk memuat perubahan kode, tekan `Ctrl+C` di terminal yang menjalankan server lalu jalankan kembali perintah di atas.
+
+Jika sebelumnya Anda mengatur port lain di PowerShell, jalankan `Remove-Item Env:TOBA_WEB_PORT -ErrorAction SilentlyContinue` untuk kembali ke port bawaan. Jika port 7860 dipakai aplikasi lain, kosongkan port tersebut terlebih dahulu. Toba Copilot tidak berpindah port secara otomatis.
+
+* **Sidebar Kontrol & Status:** Beralih antara **Full Agent (Online)** dan **RAG-Only (Offline)**, pilih **Mode Otomatis** atau **Mode Konfirmasi (HITL)** sebelum eksekusi solver/rute, atur algoritma (**A\*** / **UCS**), topologi graf (**18 Simpul** / **Baseline M1 7 Simpul**), `MAX_STEPS`, penyematan `<details>`, serta pantau status nyata Gemini, ChromaDB (`3.308 chunk`), FastMCP (`4 alat`), dan **10 metrik Observability aktual** per sesi.
+* **Tab Peta Rute & Lokasi (P1 + P2):** Menampilkan peta interaktif **Folium + OpenStreetMap**, jalur jalan OSRM sesuai arah perjalanan, jarak estimasi feri, kartu perbandingan A\* vs UCS, dan tombol **Buka di Google Maps**.
+  * Pada graf diperluas, peta menggambar jalan dari data [OSRM](https://router.project-osrm.org/) dan [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) yang disimpan lokal. Garis berakhir pada titik akses kendaraan sehingga dapat sedikit berbeda dari pin destinasi. Peta tidak menggambar garis pada ruas tanpa data lintasan, termasuk penyeberangan feri dan graf simulasi M1.
+  * Aplikasi tidak memanggil OSRM saat pengguna bertanya. Untuk memperbarui graf, jalankan `uv run --locked python -m src.build_route_graph` dengan internet lalu mulai ulang aplikasi. Pembangun memeriksa jarak serta lintasan setiap arah sebelum mengganti graf lama. Kondisi lalu lintas dan jadwal feri tidak tersedia.
+* **Tab Statistik & Performa (P1):** Memvisualisasikan sebaran 404 record SQLite (148 indikasi UMKM, 82 tiket gratis Rp0, 322 terpetakan koordinat) dan grafik perbandingan ekspansi simpul serta waktu komputasi lokal A\* vs UCS.
+* **Panel Jejak & Sitasi:** `gr.Accordion` di bawah tab kanan agar *Thought Trace* dan *Sitasi Terverifikasi* tetap mudah diaudit sepanjang sesi.
+
 Untuk otomasi, jangan hanya mengandalkan exit code: CLI `--once` mengembalikan `1` untuk `MODEL_ERROR` atau prasyarat gagal, tetapi penolakan/cutoff dapat keluar dengan `0`. Penolakan domain atau klarifikasi juga dapat muncul dalam jawaban berstatus `COMPLETED`.
 
 ---
@@ -662,7 +723,13 @@ Setelah kedua database dibangun:
 uv run --locked pytest -q -ra
 ```
 
-Suite pengujian mencatat **114 tes lulus**. Agen diuji dengan Gemini tiruan sehingga tidak menggunakan kuota API, tetapi sebagian tes memakai model embedding, ChromaDB persisten, dan MCP nyata dalam memori/subproses. Siapkan indeks dan cache model terlebih dahulu. Sejumlah tes mengunci baseline `404` record dan `3.308` chunk.
+Suite pengujian default (`addopts = "-m 'not online'"`) mencatat **127 tes offline lulus** tanpa mengonsumsi kuota Gemini API (meliputi seluruh 114 tes baseline M1–M4 ditambah uji graf rute 18 simpul, unit/UI helper XSS & observability, HITL, hybrid streaming, serta isolasi multi-sesi `gradio_client`).
+
+Untuk menjalankan pengujian integrasi **online** terpisah menggunakan Gemini API, FastMCP `stdio`, ChromaDB, dan SQLite asli (menghasilkan `analysis/m5_gemini_smoke_test.json` dan `analysis/m5_online_eval.*` tanpa menimpa artefak M4):
+
+```console
+uv run --locked pytest -m online -v -s
+```
 
 Untuk mencegah akses Hugging Face setelah model tersimpan di cache:
 

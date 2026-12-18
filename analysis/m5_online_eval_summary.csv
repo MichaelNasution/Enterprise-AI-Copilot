@@ -1,0 +1,10 @@
+scenario_id,title,passed,status,requested_model,actual_model_version,input_tokens,output_tokens,total_tokens,total_response_time_ms,time_to_first_event_ms,time_to_first_verified_response_ms,llm_calls_count,mcp_tool_calls_count,rag_calls_count,react_steps_count,citation_count,citation_precision,trace_id
+M5-01,RAG Murni + Verifikasi Sitasi (M4 S01),True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,6421,228,6649,3399.19,0.01,3399.09,2,0,1,2,1,1.0,tr-d4101e7b59
+M5-02,Pencarian Detail Destinasi via MCP SQLite,True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,6673,607,7280,10574.05,0.0,10574.0,2,2,0,3,2,1.0,tr-c6a491e3e1
+M5-03,Optimasi Paket Wisata CSP M2 (Anggaran & UMKM),True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,6363,862,7225,8221.32,0.0,8221.25,2,1,0,2,1,1.0,tr-c56ef9e8b0
+M5-04,Rute Optimal Parapat -> Bukit Holbung (A* M1),True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,6688,433,7121,9580.09,0.0,9580.02,2,1,0,2,1,0.8333,tr-bfa1e145f7
+M5-05,Perbandingan Algoritma A* vs UCS (M1),True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,7875,699,8574,21857.43,0.0,21857.3,2,2,0,3,1,1.0,tr-ed552428d7
+M5-06,Percakapan Multi-Turn Kontekstual,True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,14393,1217,15610,10438.88,0.0,10438.83,4,2,0,4,1,1.0,tr-5131baf619
+M5-07,HITL Mode Konfirmasi (Setujui Override UCS & Batal),True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,9378,590,9968,11410.82,0.0,11410.71,3,1,0,2,1,1.0,tr-207a1a77fe
+M5-08,Penanganan Pertanyaan di Luar Domain,True,COMPLETED,gemini-3.5-flash-lite,gemini-3.5-flash-lite,2734,146,2880,3965.56,0.0,3965.52,1,0,0,1,0,1.0,tr-db045dcc8a
+M5-09,Pemulihan Gangguan Gemini + Mode RAG-Only Offline Nyata,True,MODEL_ERROR,gemini-3.5-flash-lite,gemini-3.5-flash-lite,0,0,0,12014.18,0.0,12014.15,1,0,0,0,0,1.0,tr-ea8d198dbc
