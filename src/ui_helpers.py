@@ -47,10 +47,34 @@ _JARGON_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"`?osrm_verified_road`?"), "jalan darat terverifikasi OSRM"),
     (re.compile(r"\s*\((?:Milestone|M)\s*\d+(?:\s*/\s*\d+)?\)"), ""),
     (re.compile(r"\b[Gg]raf simulasi internal\b"), "jaringan jalur Danau Toba"),
-    (re.compile(r"\b[Gg]raf (?:internal|jaringan Toba Copilot)\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"\b[Gg]raf (?:rute )?(?:internal|jaringan Toba Copilot)\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"\b[Gg]raf rute\b"), "jaringan jalur"),
     (re.compile(r"±\s?(?=\d[\d.,]*\s?(?:km|m|meter|menit|jam)\b)"), "sekitar "),
     (re.compile(r"(?<=[\s(])\s*(?:Catatan|Catatan penting):\s*"), "\n\nCatatan: "),
+    (
+        re.compile(r"Catatan:\s*Kemunculan regulasi.*?sewaktu-waktu\.", re.DOTALL),
+        "Catatan: regulasi daerah dan tarif di data kami tidak membuktikan status pengelolaan "
+        "maupun tarif hari ini; cek ulang ke pengelola sebelum berkunjung.",
+    ),
+    (
+        re.compile(
+            r"\b[Ss]napshot(?: dari)?(?: dataset| data)?(?: internal)?(?: pariwisata)?(?: Danau Toba)?\b"
+        ),
+        "data pariwisata kami",
+    ),
 )
+
+_SOFT_WRAP_RE = re.compile(r"(?<=[^\s])[ \t]*\n(?=[A-Za-z(\"'])")
+_DISCLAIMER_VARIANT_RE = re.compile(
+    r"(?i)(?:catatan:\s*)?[^.!?\n]*"
+    r"(?:snapshot|data pariwisata kami|data internal|dataset internal)"
+    r"[^.!?\n]*(?:[.!?]|$)"
+)
+
+
+def join_soft_wraps(text: str) -> str:
+    """Gabungkan baris baru liar di tengah kalimat; daftar, judul, tabel, dan paragraf baru tidak diubah."""
+    return _SOFT_WRAP_RE.sub(" ", str(text or ""))
 
 
 def clean_inline_latex(text: str) -> str:
@@ -65,6 +89,15 @@ def humanize_jargon(text: str) -> str:
     for pattern, replacement in _JARGON_REPLACEMENTS:
         cleaned = pattern.sub(replacement, cleaned)
     return cleaned
+
+
+def normalize_disclaimer(text: str) -> str:
+    """Seragamkan catatan batas data hanya pada teks yang akan ditampilkan."""
+    return _DISCLAIMER_VARIANT_RE.sub(
+        "Catatan: tarif dan status berasal dari data pariwisata kami, "
+        "bukan data langsung pengelola, dan dapat berubah.",
+        str(text or ""),
+    )
 
 
 _CHIP_RE = re.compile(r"<a href='#toba-cite-(\d+)' class='toba-inline-cite'>\[\d+\]</a>|\[(\d+)\]")
@@ -158,10 +191,17 @@ def format_answer_for_display(
     citations: list[EvidenceRecord] | None = None,
     *,
     map_payload: dict[str, Any] | None = None,
+    map_payloads: list[dict[str, Any]] | None = None,
     interactive_citations: bool = False,
 ) -> str:
     """Rapikan sitasi mentah [MCP:...]/[chunk_id] menjadi rujukan bernomor dan bersihkan LaTeX inline."""
-    text = humanize_jargon(clean_inline_latex(_INLINE_PM_RE.sub("±", str(answer or "").strip())))
+    text = normalize_disclaimer(
+        join_soft_wraps(
+            humanize_jargon(
+                clean_inline_latex(_INLINE_PM_RE.sub("±", str(answer or "").strip()))
+            )
+        )
+    )
     if not text:
         return text
 
@@ -197,17 +237,23 @@ def format_answer_for_display(
             text = _thin_repeated_chips(text)
 
     blocks: list[str] = []
-    if map_payload and map_payload.get("kind") == "route":
-        lintasan = list(map_payload.get("lintasan") or [])
+    route_payloads = [
+        payload for payload in (map_payloads or []) if payload.get("kind") == "route"
+    ]
+    if map_payload and map_payload.get("kind") == "route" and map_payload not in route_payloads:
+        route_payloads.append(map_payload)
+    for route_idx, route_payload in enumerate(route_payloads, 1):
+        lintasan = list(route_payload.get("lintasan") or [])
         if lintasan:
             chain = " · ".join(str(node).replace("_", " ").strip() for node in lintasan if str(node).strip())
         else:
-            raw_chain = str(map_payload.get("lintasan_teks") or "")
+            raw_chain = str(route_payload.get("lintasan_teks") or "")
             chain = raw_chain.replace("_", " ").replace("->", "·").replace("→", "·").strip()
         if chain:
+            banner_label = "Rute utama:" if len(route_payloads) == 1 else f"Rute {route_idx}:"
             blocks.append(
                 "<div class='toba-route-banner'>"
-                "<span class='toba-route-banner-label'>Rute utama:</span> "
+                f"<span class='toba-route-banner-label'>{banner_label}</span> "
                 f"<strong class='toba-route-banner-chain'>{html.escape(chain)}</strong>"
                 "</div>"
             )

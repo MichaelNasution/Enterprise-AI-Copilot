@@ -125,3 +125,25 @@ def test_nodes_expanded_is_counted_and_reset():
     assert first > 0
     solver.solve()
     assert solver.nodes_expanded == first
+
+
+def test_max_quality_uses_budget_better_than_min_cost():
+    from solver import ItemWisata, TobaCSPSolver
+
+    def mk(kat, items):
+        return [ItemWisata(f"{kat}{i}", f"{kat}{i}", kat, h, "Toba", is_umkm=u, skor=s) for i, (h, u, s) in enumerate(items)]
+
+    domain = {
+        "homestay": mk("homestay", [(30000, False, 4.0), (250000, False, 4.9)]),
+        "kuliner": mk("kuliner", [(1500, True, 4.0), (25000, True, 5.0)]),
+        "destinasi_utama": mk("destinasi_utama", [(0, False, 5.0)]),
+        "destinasi_umkm": mk("destinasi_umkm", [(0, True, 5.0)]),
+    }
+    cheap = TobaCSPSolver(domain, budget=350000).solve()
+    best = TobaCSPSolver(domain, budget=350000, objective="max_quality").solve()
+    assert sum(i.harga for i in cheap.values()) == 31500
+    assert best["homestay"].harga == 250000 and best["kuliner"].harga == 25000
+    assert sum(i.harga for i in best.values()) <= 350000
+    tight = TobaCSPSolver(domain, budget=40000, objective="max_quality").solve()
+    assert sum(i.harga for i in tight.values()) <= 40000
+    assert tight["homestay"].harga == 30000

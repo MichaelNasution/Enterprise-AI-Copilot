@@ -444,6 +444,27 @@ def test_map_and_stats_viz_rendering():
     assert isinstance(build_algorithm_comparison_figure(res_road.get("perbandingan_algoritma")), Figure)
 
 
+def test_folium_map_has_connection_fallback_with_route_text():
+    iframe, _ = render_toba_map_html(
+        {
+            "kind": "route",
+            "lintasan": ["Balige", "Muara", "Parapat"],
+            "coords": [
+                {"lat": 2.52, "lon": 99.06, "node": "Balige", "display_name": "Balige"},
+                {"lat": 2.32, "lon": 99.02, "node": "Muara", "display_name": "Muara"},
+                {"lat": 2.66, "lon": 98.94, "node": "Parapat", "display_name": "Parapat"},
+            ],
+            "segmen": [],
+        }
+    )
+    rendered = html.unescape(iframe)
+    assert "Peta tidak dapat dimuat, periksa koneksi internet" in rendered
+    assert "<li>Balige</li>" in rendered
+    assert "<li>Muara</li>" in rendered
+    assert "<li>Parapat</li>" in rendered
+    assert "syncMapFallback" in rendered
+
+
 @pytest.mark.parametrize("mode", ["extended", "m1_baseline"])
 def test_map_never_connects_unverified_pins(mode):
     route = hitung_rute_optimal("Parapat", ["Tomok"], mode_graf=mode)

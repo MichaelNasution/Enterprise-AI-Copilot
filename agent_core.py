@@ -97,7 +97,7 @@ ATURAN PEMILIHAN SUMBER (OTONOM):
 2. Gunakan alat MCP untuk data operasional bisnis dan perhitungan:
    - `cek_detail_lokasi`: cek tarif tiket, jam operasional, rating, fasilitas, dan asal sheet satu lokasi spesifik.
    - `cari_katalog_wisata`: telusuri daftar tempat berdasarkan kategori, kabupaten, batas harga, rating, gratis, atau indikasi UMKM.
-   - `optimasi_paket_wisata`: susun kombinasi paket 4 kategori sesuai anggaran dan kebutuhan UMKM via solver batasan.
+   - `optimasi_paket_wisata`: susun kombinasi paket 4 kategori sesuai anggaran dan kebutuhan UMKM via solver batasan. Bawaannya `prioritas="kualitas"` (rating terbaik yang masih muat dalam anggaran); isi `prioritas="hemat"` hanya bila pengguna meminta yang termurah atau paling hemat. Sebutkan total biaya dan sisa anggaran.
    - `hitung_rute_optimal`: hitung lintasan dan jarak tempuh terpendek via A* atau UCS (mendukung simpul Danau Toba seperti `Parapat`, `Balige`, `Bukit_Holbung`, `Bukit_Pahoda`, `Bukit_Sibeabea`, `Tomok`, `Ambarita`, `Pangururan`, `Air_Terjun_Efrata`, `Air_Terjun_Sipisopiso`, `Geosite_Sipinsur`, dll.).
 3. Batas eksekusi adalah maksimal 5 langkah. Jika pertanyaan menggabungkan aturan/regulasi dan data destinasi (hibrid), panggil seluruh alat yang relevan dan saling independen sekaligus dalam 1 putaran (atau segera beralih ke alat MCP yang tersisa pada langkah berikutnya), dan jangan memanggil `cari_dokumen_pengetahuan` lebih dari 2 kali per pertanyaan.
 4. Jika pertanyaan operasional belum menyebut nama lokasi atau anggaran yang dibutuhkan, minta klarifikasi secara singkat dan sopan tanpa menebak.
@@ -225,6 +225,7 @@ class PendingToolAction:
     args: dict[str, Any]
     thought: str
     summary: str
+    function_call_id: str | None = None
 
 
 @dataclass
@@ -365,6 +366,35 @@ def _apply_options_to_tool_args(
     if options.preferred_graph_mode in {"extended", "m1_baseline"}:
         updated["mode_graf"] = options.preferred_graph_mode
     return updated
+
+
+def _function_call_part(function_call: Any) -> types.Part:
+    """Bangun ulang pemanggilan alat sambil mempertahankan ID korelasinya."""
+    name = str(getattr(function_call, "name", ""))
+    args = dict(getattr(function_call, "args", None) or {})
+    call_id = str(getattr(function_call, "id", None) or "").strip()
+    if call_id:
+        return types.Part(
+            function_call=types.FunctionCall(id=call_id, name=name, args=args)
+        )
+    return types.Part.from_function_call(name=name, args=args)
+
+
+def _function_response_part(
+    tool_name: str,
+    response: dict[str, Any],
+    function_call_id: str | None,
+) -> types.Part:
+    """Pasangkan hasil alat dengan pemanggilan Gemini yang memintanya."""
+    if function_call_id:
+        return types.Part(
+            function_response=types.FunctionResponse(
+                id=function_call_id,
+                name=tool_name,
+                response=response,
+            )
+        )
+    return types.Part.from_function_response(name=tool_name, response=response)
 
 
 def _extract_model_turn(resp: Any) -> tuple[list[Any], list[Any], str, Any | None]:
@@ -962,20 +992,12 @@ class TobaReActAgent:
                 fallback_parts = [
                     part
                     if isinstance(part, types.Part)
-                    else types.Part.from_function_call(
-                        name=str(getattr(getattr(part, "function_call", None), "name", "")),
-                        args=dict(getattr(getattr(part, "function_call", None), "args", {}) or {}),
-                    )
+                    else _function_call_part(getattr(part, "function_call", None))
                     for part in raw_parts
                     if getattr(part, "function_call", None) is not None
                 ]
                 if not fallback_parts:
-                    fallback_parts = [
-                        types.Part.from_function_call(
-                            name=str(fc.name), args=dict(fc.args or {})
-                        )
-                        for fc in function_calls
-                    ]
+                    fallback_parts = [_function_call_part(fc) for fc in function_calls]
                 contents.append(types.Content(role="model", parts=fallback_parts))
 
             requested_route_algos = {
@@ -985,10 +1007,11 @@ class TobaReActAgent:
             } - {""}
             multi_algo_batch = len(requested_route_algos) > 1
 
-            parsed_calls: list[tuple[str, dict[str, Any], str]] = []
+            parsed_calls: list[tuple[str, dict[str, Any], str, str | None]] = []
             for fc in function_calls:
                 tool_name = str(fc.name)
                 raw_args = dict(getattr(fc, "args", None) or {})
+                function_call_id = str(getattr(fc, "id", None) or "").strip() or None
                 thought_val = raw_args.pop("thought", None)
                 thought_str = (
                     str(thought_val).strip()
@@ -1017,12 +1040,12 @@ class TobaReActAgent:
                         options,
                         override_algorithm=False,
                     )
-                parsed_calls.append((tool_name, effective_args, thought_str))
+                parsed_calls.append((tool_name, effective_args, thought_str, function_call_id))
 
             response_parts: list[types.Part] = []
             deferred_actions: list[PendingToolAction] = []
 
-            for tool_name, effective_args, thought_str in parsed_calls:
+            for tool_name, effective_args, thought_str, function_call_id in parsed_calls:
                 call_sig = (
                     tool_name,
                     json.dumps(effective_args, sort_keys=True, ensure_ascii=False),
@@ -1077,6 +1100,7 @@ class TobaReActAgent:
                             args=dict(effective_args),
                             thought=thought_str,
                             summary=_summarize_pending_action(tool_name, effective_args),
+                            function_call_id=function_call_id,
                         )
                     )
                     continue
@@ -1104,9 +1128,10 @@ class TobaReActAgent:
                     yield {"type": "trace", "step": guard_step}
                     yield {"type": "tool_status", "tool": tool_name, "state": "error"}
                     response_parts.append(
-                        types.Part.from_function_response(
-                            name=tool_name,
-                            response={"is_error": True, "observation": guard_obs},
+                        _function_response_part(
+                            tool_name,
+                            {"is_error": True, "observation": guard_obs},
+                            function_call_id,
                         )
                     )
                     continue
@@ -1139,9 +1164,10 @@ class TobaReActAgent:
                     yield map_ev
 
                 response_parts.append(
-                    types.Part.from_function_response(
-                        name=tool_name,
-                        response={"is_error": step_record.is_error, "observation": wrapped_obs},
+                    _function_response_part(
+                        tool_name,
+                        {"is_error": step_record.is_error, "observation": wrapped_obs},
+                        function_call_id,
                     )
                 )
 
@@ -1394,9 +1420,10 @@ class TobaReActAgent:
                     yield map_ev
 
                 response_parts.append(
-                    types.Part.from_function_response(
-                        name=act.tool_name,
-                        response={"is_error": step_record.is_error, "observation": wrapped_obs},
+                    _function_response_part(
+                        act.tool_name,
+                        {"is_error": step_record.is_error, "observation": wrapped_obs},
+                        act.function_call_id,
                     )
                 )
 

@@ -72,3 +72,92 @@ def test_catatan_moved_to_own_paragraph():
 
     out = humanize_jargon("Total 75 km. Catatan: jadwal feri berubah.")
     assert "\n\nCatatan: jadwal feri berubah." in out
+
+
+def test_soft_wrap_joined_but_lists_kept():
+    from src.ui_helpers import join_soft_wraps
+
+    assert join_soft_wraps("Peraturan Daerah Kabupaten\nToba Samosir Nomor 12") == (
+        "Peraturan Daerah Kabupaten Toba Samosir Nomor 12"
+    )
+    lst = "Rute:\n- Parapat ke Tomok\n- Tomok ke Pangururan"
+    assert join_soft_wraps(lst) == lst
+    para = "Satu.\n\nDua."
+    assert join_soft_wraps(para) == para
+
+
+def test_snapshot_wording_and_long_note_shortened():
+    from src.ui_helpers import humanize_jargon
+
+    out = humanize_jargon("Menurut snapshot dataset, tarif Rp5.000.")
+    assert "snapshot" not in out and "data pariwisata kami" in out
+    long_note = (
+        "Catatan: Kemunculan regulasi daerah dan harga snapshot satu destinasi dalam satu jawaban "
+        "tidak membuktikan apakah destinasi tersebut dikelola oleh Pemda atau masih bertarif sama "
+        "hari ini. Tarif dapat berubah sewaktu-waktu."
+    )
+    short = humanize_jargon(long_note)
+    assert len(short) < len(long_note) and "cek ulang ke pengelola" in short
+
+
+def test_snapshot_variants_all_humanized():
+    from src.ui_helpers import humanize_jargon
+
+    for raw in (
+        "merupakan snapshot dari dataset internal pariwisata Danau Toba dan dapat berubah.",
+        "menurut snapshot dataset, tarif Rp5.000",
+        "harga snapshot satu destinasi",
+    ):
+        assert "napshot" not in humanize_jargon(raw)
+    assert humanize_jargon("merupakan snapshot dari dataset internal pariwisata Danau Toba dan dapat berubah.") == (
+        "merupakan data pariwisata kami dan dapat berubah."
+    )
+
+
+def test_display_normalizes_snapshot_disclaimer_without_changing_raw_text():
+    raw = "Tarif ini merupakan snapshot dataset internal dan dapat berubah."
+    shown = format_answer_for_display(raw)
+    assert raw.startswith("Tarif ini merupakan snapshot")
+    assert shown == (
+        "Catatan: tarif dan status berasal dari data pariwisata kami, "
+        "bukan data langsung pengelola, dan dapat berubah."
+    )
+
+
+def test_display_shows_each_distinct_route_banner():
+    routes = [
+        {"kind": "route", "lintasan": ["Balige", "Muara"]},
+        {"kind": "route", "lintasan": ["Muara", "Parapat"]},
+    ]
+    shown = format_answer_for_display(
+        "Dua ruas perjalanan berhasil dihitung.",
+        map_payload=routes[-1],
+        map_payloads=routes,
+    )
+    assert shown.count("class='toba-route-banner'") == 2
+    assert "Balige · Muara" in shown
+    assert "Muara · Parapat" in shown
+
+
+def test_multi_id_citation_tag_is_split_and_phantom_removed():
+    from src.citation_guard import EvidenceRecord, verify_and_clean_citations
+
+    class _Registry:
+        def __init__(self) -> None:
+            self._rec = EvidenceRecord(
+                citation_id="D06-c123",
+                source_kind="rag_document",
+                label="Panduan CHSE",
+                excerpt="toilet harus bersih",
+            )
+
+        def lookup(self, raw_tag: str):
+            return self._rec if raw_tag.strip() == "D06-c123" else None
+
+    result = verify_and_clean_citations(
+        "Toilet dibersihkan minimal 3 kali sehari [D06-c123, D07-c066].", _Registry()
+    )
+    assert "D07-c066" not in result.cleaned_answer
+    assert "D06-c123" in result.cleaned_answer
+    assert "D07-c066" in result.phantom_citations
+    assert result.has_phantom_citations

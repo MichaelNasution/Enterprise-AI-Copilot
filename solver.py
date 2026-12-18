@@ -25,12 +25,15 @@ class ItemWisata:
     harga: float
     lokasi: str
     is_umkm: bool = False
+    skor: float = 0.0  # skor kualitas (mis. rating); dipakai hanya pada objective="max_quality"
 
     def __post_init__(self) -> None:
         if self.kategori not in VARIABLES:
             raise ValueError(f"Kategori tidak dikenal: {self.kategori!r}")
         if not isfinite(self.harga) or self.harga < 0:
             raise ValueError("Harga harus berupa angka finite dan nonnegatif")
+        if not isfinite(self.skor):
+            raise ValueError("Skor harus berupa angka finite")
 
 
 class TobaCSPSolver:
@@ -39,7 +42,10 @@ class TobaCSPSolver:
     Formulasi: setiap variabel dalam ``VARIABLES`` mendapat satu item dari
     domain kategorinya; jumlah harga tidak melebihi ``budget``; dan, bila
     ``require_umkm`` aktif, sedikitnya satu item harus memiliki ``is_umkm``.
-    Objektifnya adalah meminimalkan total harga. Solusi dikembalikan sebagai
+    Objektif bawaan (``objective="min_cost"``) meminimalkan total harga.
+    Dengan ``objective="max_quality"``, solver memaksimalkan total ``skor`` item
+    di dalam anggaran (selisih skor ditentukan harga terendah), sehingga paket
+    memanfaatkan anggaran untuk pilihan terbaik. Solusi dikembalikan sebagai
     mapping variabel ke item, atau ``None`` jika domain tidak feasible.
     """
 
@@ -48,7 +54,10 @@ class TobaCSPSolver:
         domain_data: Mapping[str, list[ItemWisata]],
         budget: float,
         require_umkm: bool = True,
+        objective: str = "min_cost",
     ) -> None:
+        if objective not in ("min_cost", "max_quality"):
+            raise ValueError("objective harus 'min_cost' atau 'max_quality'")
         if not isfinite(budget) or budget < 0:
             raise ValueError("Budget harus berupa angka finite dan nonnegatif")
 
@@ -67,6 +76,8 @@ class TobaCSPSolver:
 
         self.budget = budget
         self.require_umkm = require_umkm
+        self.objective = objective
+        self._best_score = -inf
         self._best_solution: dict[str, ItemWisata] | None = None
         self._best_cost = inf
         # jumlah simpul pohon pencarian yang dikunjungi pada pemanggilan solve() terakhir
@@ -181,6 +192,7 @@ class TobaCSPSolver:
         """Return the least expensive feasible package, or ``None`` if infeasible."""
         self._best_solution = None
         self._best_cost = inf
+        self._best_score = -inf
         self.nodes_expanded = 0
         if not self.apply_ac3_node_and_arc_consistency():
             return None
@@ -193,10 +205,19 @@ class TobaCSPSolver:
         """Explore candidates with MRV, GAC propagation, and an optimality bound."""
         self.nodes_expanded += 1
         current_cost = sum(item.harga for item in assignment.values())
+        current_score = sum(item.skor for item in assignment.values())
         if len(assignment) == len(self.variables):
-            if current_cost < self._best_cost:
+            if self.objective == "max_quality":
+                better = current_score > self._best_score + 1e-9 or (
+                    abs(current_score - self._best_score) <= 1e-9
+                    and current_cost < self._best_cost
+                )
+            else:
+                better = current_cost < self._best_cost
+            if better:
                 self._best_solution = assignment.copy()
                 self._best_cost = current_cost
+                self._best_score = current_score
             return self._best_solution
 
         remaining_domains = {
@@ -216,11 +237,23 @@ class TobaCSPSolver:
         lower_bound = current_cost + self._minimum_completion_cost(
             remaining_domains, needs_umkm
         )
-        if lower_bound >= self._best_cost:
+        if self.objective == "max_quality":
+            upper_score = current_score + sum(
+                max(item.skor for item in items) for items in remaining_domains.values()
+            )
+            if upper_score < self._best_score - 1e-9 or (
+                upper_score <= self._best_score + 1e-9 and lower_bound >= self._best_cost
+            ):
+                return self._best_solution
+        elif lower_bound >= self._best_cost:
             return self._best_solution
 
         variable = self.select_unassigned_variable_mrv(assignment, remaining_domains)
-        for item in sorted(remaining_domains[variable], key=lambda candidate: candidate.harga):
+        if self.objective == "max_quality":
+            ordered = sorted(remaining_domains[variable], key=lambda c: (-c.skor, c.harga))
+        else:
+            ordered = sorted(remaining_domains[variable], key=lambda candidate: candidate.harga)
+        for item in ordered:
             if self.is_consistent(variable, item, assignment):
                 next_assignment = assignment | {variable: item}
                 self._backtrack(next_assignment)

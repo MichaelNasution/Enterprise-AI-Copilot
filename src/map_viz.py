@@ -195,9 +195,50 @@ def extract_map_payload_from_tool(
     return None
 
 
-def _wrap_folium_iframe(folium_map: folium.Map, *, height_px: int = 350) -> str:
+def _wrap_folium_iframe(
+    folium_map: folium.Map,
+    *,
+    fallback_items: list[str] | None = None,
+    height_px: int = 350,
+) -> str:
     """Bungkus HTML peta Folium di dalam iframe srcdoc ter-escape agar aman di Gradio 6."""
     raw_html = folium_map.get_root().render()
+    fallback_list = "".join(
+        f"<li>{html.escape(str(item))}</li>" for item in (fallback_items or [])
+    )
+    fallback_html = (
+        "<div id='toba-map-fallback' style='display:none;padding:16px;font:14px/1.5 sans-serif;"
+        "color:#293b39;background:#f7f5f0;'>"
+        "<b>Peta tidak dapat dimuat, periksa koneksi internet</b>"
+        + (f"<ul style='margin:8px 0 0;padding-left:22px;'>{fallback_list}</ul>" if fallback_list else "")
+        + "</div>"
+    )
+    fallback_script = """<script>
+(function () {
+  function syncMapFallback() {
+    var fallback = document.getElementById('toba-map-fallback');
+    if (!fallback) return;
+    var ready = !!window.L && !!document.querySelector('.leaflet-container');
+    fallback.style.display = ready ? 'none' : 'block';
+    document.querySelectorAll('.folium-map').forEach(function (map) {
+      map.style.display = ready ? '' : 'none';
+    });
+  }
+  window.addEventListener('error', function (event) {
+    if (!window.L && event.target && /^(SCRIPT|LINK)$/i.test(event.target.tagName)) {
+      setTimeout(syncMapFallback, 0);
+    }
+  }, true);
+  window.addEventListener('load', syncMapFallback);
+  setTimeout(syncMapFallback, 12000);
+})();
+</script>"""
+    if "<head>" in raw_html:
+        raw_html = raw_html.replace("<head>", "<head>" + fallback_script, 1)
+    if "</body>" in raw_html:
+        raw_html = raw_html.replace("</body>", fallback_html + "</body>", 1)
+    else:
+        raw_html += fallback_html + fallback_script
     escaped = html.escape(raw_html, quote=True)
     return (
         "<div class='toba-map-frame'>"
@@ -286,7 +327,8 @@ def render_toba_map_html(
             "atau paket/lokasi wisata untuk memvisualisasikan lintasan optimal A*/UCS dan pin destinasi.</p>"
             "</div>"
         )
-        return _wrap_folium_iframe(fmap), summary_html
+        fallback_items = [meta.display_name for meta in node_meta.values()]
+        return _wrap_folium_iframe(fmap, fallback_items=fallback_items), summary_html
 
     kind = map_payload.get("kind")
     coords = list(map_payload.get("coords") or [])
@@ -420,7 +462,14 @@ def render_toba_map_html(
             f"{gmaps_btn}"
             "</div>"
         )
-        return _wrap_folium_iframe(fmap), metrics_html
+        fallback_items = [
+            str(name).replace("_", " ")
+            for name in (map_payload.get("lintasan") or [])
+        ] or [
+            str(point.get("display_name", point.get("node", "-")))
+            for point in coords
+        ]
+        return _wrap_folium_iframe(fmap, fallback_items=fallback_items), metrics_html
 
     # Package M2 atau Places dari SQLite
     valid_pts = [(float(c["lat"]), float(c["lon"])) for c in coords]
@@ -491,4 +540,7 @@ def render_toba_map_html(
             "</div>"
         )
 
-    return _wrap_folium_iframe(fmap), metrics_html
+    fallback_items = [
+        str(point.get("display_name", "-")) for point in coords
+    ]
+    return _wrap_folium_iframe(fmap, fallback_items=fallback_items), metrics_html

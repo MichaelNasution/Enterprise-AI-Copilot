@@ -8,7 +8,7 @@
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-HNSW%20Cosine-FF6F00?style=for-the-badge)](https://www.trychroma.com/)
 [![Model](https://img.shields.io/badge/SBERT-Multilingual%20MiniLM%20L12-00897B?style=for-the-badge)](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
 [![FastMCP](https://img.shields.io/badge/FastMCP-stdio%20JSON--RPC-1E88E5?style=for-the-badge)](https://gofastmcp.com/)
-[![Tests](https://img.shields.io/badge/Pytest-127%20Offline%20%2B%2010%20Online-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#pengujian-dan-reproduksi)
+[![Tests](https://img.shields.io/badge/Pytest-Offline%20%2B%20Online-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#pengujian-dan-reproduksi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F7DF1E?style=for-the-badge)](LICENSE)
 
 *Dikembangkan untuk Mata Kuliah **10S3001 Kecerdasan Buatan (+P)** — Program Studi Sistem Informasi, **Institut Teknologi Del***
@@ -33,7 +33,7 @@
 > 🟢 **Milestone 4 (W11)** &nbsp;`[SELESAI]`&nbsp; : Agentic RAG Pipeline (`chat.py`, `agent_core.py`, FastMCP `stdio`, SQLite operasional, Guardrails, Golden Set 11/12 lulus; S06 terbuka)  
 > 🟢 **Milestone 5 (W13)** &nbsp;`[SELESAI]`&nbsp; : Interactive Web Application, Peta Folium, HITL & Analytics Dashboard (`app.py`, Gradio `6.27.0`)
 >
-> *Antarmuka aktif saat ini adalah **CLI `chat.py`**. Pengayaan data lanjutan ([`data-needs/laporan_kebutuhan_data.md`](data-needs/laporan_kebutuhan_data.md)) dan penyusunan laporan PDF Milestone 4 dikerjakan oleh tim.*
+> *Antarmuka utama saat ini adalah **web Gradio**: `uv run --locked python app.py`, tersedia di `http://127.0.0.1:7860` secara bawaan. Atur `TOBA_WEB_PORT` untuk memilih port lain. CLI `chat.py` tetap tersedia sebagai antarmuka alternatif.*
 
 ### Hasil Uji Akses Gemini untuk Milestone 4
 
@@ -90,8 +90,9 @@ Belum tersedia reservasi, pembayaran, stok kamar, jadwal kapal real-time, atau t
 
 ```mermaid
 flowchart TD
-    U(["👤 Wisatawan / Pemangku Kebijakan"]) -->|"Kueri Bahasa Alami & Preferensi"| CLI["💻 Antarmuka CLI Interaktif (chat.py — M4)<br/>& Rencana Web Dashboard (Gradio — M5)"]
-    CLI --> AG["🤖 Agentic AI Orchestrator<br/>(agent_core.py: Gemini ReAct + RAG + MCP — M4)"]
+    U(["👤 Wisatawan / Pemangku Kebijakan"]) -->|"Kueri Bahasa Alami & Preferensi"| WEB["🌐 Antarmuka Web Gradio (app.py — M5)"]
+    WEB --> AG["🤖 Agentic AI Orchestrator<br/>(agent_core.py: Gemini ReAct + RAG + MCP)"]
+    CLI["💻 CLI Alternatif (chat.py)"] --> AG
 
     subgraph CoreAI ["⚙️ Core Intelligence & Knowledge Engines (M1 – M3)"]
         direction LR
@@ -106,15 +107,17 @@ flowchart TD
     AG <-->|"3. Optimasi Rute & Jarak"| RS
     AG <-->|"4. Optimasi Paket & Anggaran"| CS
 
-    AG -->|"Jawaban + Sitasi Terverifikasi + Thought Trace"| CLI
+    AG -->|"Jawaban + Sitasi Terverifikasi + Thought Trace"| WEB
+    AG -->|"Jawaban teks"| CLI
 ```
 
 ### Detail Orkestrasi Agen & FastMCP (Milestone 4)
 
 ```mermaid
 flowchart TD
-    User[Pengguna] --> CLI[chat.py - CLI]
-    CLI --> Agent[agent_core.py - agen ReAct]
+    User[Pengguna] --> Web[Gradio - antarmuka utama]
+    Web --> Agent[agent_core.py - agen ReAct]
+    CLI[chat.py - CLI alternatif] --> Agent
     Agent <--> Gemini[Gemini API - function calling]
     Agent --> RAG[cari_dokumen_pengetahuan]
     RAG --> Chroma[(ChromaDB - M3)]
@@ -124,6 +127,7 @@ flowchart TD
     MCP --> CSP[solver.py - CSP/COP M2]
     MCP --> Route[search.py - UCS dan A* M1]
     Agent --> Audit[Audit sitasi dan sanitasi output]
+    Audit --> Web
     Audit --> CLI
 ```
 
@@ -224,7 +228,7 @@ Enterprise-AI-Copilot/
 
 ```text
 Enterprise-AI-Copilot/
-├── chat.py                        # CLI interaktif & single-shot pengguna (--trace, --rag-only, --once)
+├── chat.py                        # CLI alternatif & single-shot (--trace, --rag-only, --once)
 ├── agent_core.py                  # Orkestrator ReAct Gemini, routing alat, budget RAG & loop guard
 ├── mcp_server.py                  # Server FastMCP (stdio JSON-RPC) dengan 4 alat bisnis
 ├── data/
@@ -292,7 +296,7 @@ Enterprise-AI-Copilot/
 
 ```text
 Enterprise-AI-Copilot/
-├── src/certan_ai/                 # Package proyek (entry point)
+├── src/                           # Modul aplikasi, retrieval, visualisasi, dan MCP
 ├── .env.example                   # Templat variabel lingkungan tanpa kunci
 ├── .python-version                # Target versi Python reproduksi (3.11)
 ├── pyproject.toml / uv.lock       # Konfigurasi & lockfile dependensi (Astral uv)
@@ -436,7 +440,7 @@ Mengukur *pure search time*, akurasi *recall*, dan proyeksi kompleksitas $\mathc
 Diperlukan Git, [**Astral uv**](https://docs.astral.sh/uv/getting-started/installation/), internet untuk pemasangan pertama, dan ruang disk untuk dependensi Python/PyTorch serta model embedding. GPU tidak wajib. Proyek menyatakan Python `>=3.11`; [`.python-version`](.python-version) memilih **3.11** untuk reproduksi. Gunakan [lockfile](uv.lock) agar versi dependensi konsisten.
 
 ```console
-git clone --branch milestone-4 https://github.com/MichaelNasution/Enterprise-AI-Copilot.git
+git clone https://github.com/MichaelNasution/Enterprise-AI-Copilot.git
 cd Enterprise-AI-Copilot
 uv sync --locked
 ```
@@ -470,7 +474,7 @@ TOBA_AGENT_MAX_STEPS=5
 TOBA_MCP_TIMEOUT_SEC=15
 ```
 
-`.env` diabaikan Git. Jangan memasukkan kunci ke README, tangkapan layar, atau transkrip publik. Jika `GOOGLE_API_KEY` juga disetel, **kunci itu didahulukan**. Environment proses yang sudah disetel mengalahkan nilai dalam `.env`.
+`.env` diabaikan Git. **Jangan pernah commit `.env` atau API key**; jangan pula memasukkan kunci ke README, tangkapan layar, atau transkrip publik. Jika `GOOGLE_API_KEY` juga disetel, **kunci itu didahulukan**. Environment proses yang sudah disetel mengalahkan nilai dalam `.env`.
 
 Tanpa API key, Anda tetap dapat menjalankan mode **`--rag-only`** setelah indeks dibangun. Mode AI penuh mengirim pertanyaan, riwayat yang dipakai, dan observasi alat/kutipan sumber ke Gemini API; gunakan data yang boleh diproses layanan tersebut.
 
@@ -489,17 +493,21 @@ uv run --locked python -m src.ingest
 
 Kedua perintah builder/ingestion di atas memakai **path default** dan tidak membaca path dari `.env`. Lihat bagian [Konfigurasi](#konfigurasi) untuk path khusus.
 
-### 4. Periksa setup, modul M1–M3, dan mulai chat
+### 4. Periksa setup, modul M1–M3, dan jalankan antarmuka utama
 
 ```console
 # Verifikasi database vektor & uji RAG tanpa API key
 uv run --locked python -m src.check_db
 uv run --locked python chat.py --rag-only --once "tarif retribusi tempat rekreasi dan sarana olah raga"
 
-# Mulai antarmuka web interaktif Gradio (http://127.0.0.1:7860)
+# Antarmuka utama: web Gradio (port bawaan 7860)
 uv run --locked python app.py
 
-# Mulai chat agen AI penuh di terminal (CLI menjalankan server MCP otomatis)
+# Opsional: pilih port web lain (PowerShell), lalu jalankan app.py
+$env:TOBA_WEB_PORT = "7861"
+uv run --locked python app.py
+
+# Opsional: chat agen AI penuh di terminal (CLI menjalankan server MCP otomatis)
 uv run --locked python chat.py
 
 # Opsional: jalankan modul standalone M1, M2, dan eksperimen akademik M3
@@ -515,7 +523,9 @@ uv run --locked python -m analysis.latency_benchmark
 ---
 
 <a id="cara-menggunakan-ai"></a>
-## 🤖 Cara Menggunakan AI (`chat.py`)
+## 🤖 CLI Alternatif (`chat.py`)
+
+Antarmuka utama adalah aplikasi web Gradio melalui `uv run --locked python app.py`. Bagian ini menjelaskan CLI alternatif untuk penggunaan terminal dan pengujian tertentu.
 
 ### Percakapan interaktif
 
@@ -649,6 +659,7 @@ Untuk otomasi, jangan hanya mengandalkan exit code: CLI `--once` mengembalikan `
 |---|---|---|
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Kosong | Kredensial; `GOOGLE_API_KEY` diprioritaskan |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model agen/evaluasi live |
+| `TOBA_WEB_PORT` | `7860` | Port antarmuka web Gradio |
 | `TOBA_CHROMA_DIR` | `./data/chroma_db` | Direktori indeks retriever |
 | `TOBA_OPERATIONAL_DB` | `./data/toba_operational.db` | SQLite CLI/MCP |
 | `TOBA_RAG_THRESHOLD` | `0.58` | Ambang cosine per chunk; perubahan perlu evaluasi ulang |
@@ -717,13 +728,13 @@ Lihat [`analysis/agent_eval_summary.csv`](analysis/agent_eval_summary.csv), [`an
 <a id="pengujian-dan-reproduksi"></a>
 ## 🧪 Pengujian dan Reproduksi
 
-Setelah kedua database dibangun:
+Setelah kedua database dibangun, jalankan suite pengujian offline dari root repositori:
 
 ```console
-uv run --locked pytest -q -ra
+uv run --locked pytest -q
 ```
 
-Suite pengujian default (`addopts = "-m 'not online'"`) mencatat **127 tes offline lulus** tanpa mengonsumsi kuota Gemini API (meliputi seluruh 114 tes baseline M1–M4 ditambah uji graf rute 18 simpul, unit/UI helper XSS & observability, HITL, hybrid streaming, serta isolasi multi-sesi `gradio_client`).
+Suite pengujian default mengecualikan tes bertanda `online` (`addopts = "-m 'not online'"`) dan tidak mengonsumsi kuota Gemini API. Tes online terpisah memakai Gemini API sungguhan dan dapat mengonsumsi kuota.
 
 Untuk menjalankan pengujian integrasi **online** terpisah menggunakan Gemini API, FastMCP `stdio`, ChromaDB, dan SQLite asli (menghasilkan `analysis/m5_gemini_smoke_test.json` dan `analysis/m5_online_eval.*` tanpa menimpa artefak M4):
 

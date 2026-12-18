@@ -15,6 +15,9 @@ _RAG_DATA_TAG_RE = re.compile(r"\[(R-[0-9a-f]+(?:-p\d+)?(?:\s*\|[^\]]*)?)\]")
 _MCP_TAG_RE = re.compile(r"\[(MCP:[^\]]+)\]")
 _HEX_ID_TAG_RE = re.compile(r"\[([0-9a-f]{20})\]")
 
+_ID_ALT = r"(?:D\d{2}-c\d+|R-[0-9a-f]+(?:-p\d+)?)"
+_MULTI_ID_TAG_RE = re.compile(r"\[(" + _ID_ALT + r"(?:\s*[,;]\s*" + _ID_ALT + r")+)\]")
+
 _SENTENCE_SPLIT_RE = re.compile(r"(?<![0-9])(?<!\bNo)(?<!\bKec)(?<!\bKab)(?<=[.!?])\s+")
 
 
@@ -359,6 +362,16 @@ def _iter_citation_matches(text: str) -> list[tuple[int, int, str]]:
     return deduped
 
 
+def expand_multi_id_tags(text: str) -> str:
+    """Pecah tag gabungan seperti [D06-c123, D07-c066] menjadi tag terpisah agar tiap ID diverifikasi."""
+
+    def _split(match: re.Match[str]) -> str:
+        ids = [part.strip() for part in re.split(r"[,;]", match.group(1)) if part.strip()]
+        return " ".join(f"[{item}]" for item in ids)
+
+    return _MULTI_ID_TAG_RE.sub(_split, str(text or ""))
+
+
 def extract_citation_tags(text: str) -> list[str]:
     """Ekstrak seluruh token sitasi berformat kurung siku dalam teks."""
     return [inner for _, _, inner in _iter_citation_matches(text)]
@@ -390,7 +403,7 @@ def verify_and_clean_citations(
     remove_unsupported_sentences: bool = True,
 ) -> CitationAuditResult:
     """Audit setiap sitasi pada jawaban akhir terhadap EvidenceRegistry sesi aktif."""
-    raw_text = (answer or "").strip()
+    raw_text = expand_multi_id_tags((answer or "").strip())
     raw_tags = extract_citation_tags(raw_text)
 
     verified_by_id: dict[str, EvidenceRecord] = {}

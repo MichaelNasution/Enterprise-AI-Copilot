@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_core import TobaReActAgent
+from agent_core import AgentRunOptions, TobaReActAgent
 from mcp_server import mcp
 from src.build_operational_db import build_operational_db
 from src.mcp_client import TobaMCPClient
@@ -280,6 +280,95 @@ def test_agent_self_correction_after_real_mcp_tool_error(isolated_operational_db
     assert res.steps[1].is_error is False
     assert "Balige -> Muara -> Parapat" in res.steps[1].observation
     assert any(c.citation_id == "MCP:hitung_rute_optimal" for c in res.citations)
+
+
+def test_agent_correlates_parallel_calls_to_the_same_route_tool(
+    isolated_operational_db: Path,
+) -> None:
+    """Memastikan hasil beberapa pemanggilan rute bernama sama terikat ke ID panggilan asal."""
+    route_calls = [
+        SimpleNamespace(
+            function_call=SimpleNamespace(
+                id="route-muara",
+                name="hitung_rute_optimal",
+                args={
+                    "titik_awal": "Balige",
+                    "daftar_tujuan": ["Muara"],
+                    "algoritma": "astar",
+                    "mode_graf": "auto",
+                },
+            ),
+            text=None,
+            thought=False,
+        ),
+        SimpleNamespace(
+            function_call=SimpleNamespace(
+                id="route-parapat",
+                name="hitung_rute_optimal",
+                args={
+                    "titik_awal": "Muara",
+                    "daftar_tujuan": ["Parapat"],
+                    "algoritma": "astar",
+                    "mode_graf": "auto",
+                },
+            ),
+            text=None,
+            thought=False,
+        ),
+    ]
+    multi_call_response = SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(role="model", parts=route_calls))],
+        model_version="gemini-3.5-flash-lite",
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=300,
+            candidates_token_count=40,
+            total_token_count=340,
+        ),
+    )
+    fake_client = FakeGenAIClient(
+        [
+            multi_call_response,
+            _fake_text_response(
+                "Rute Balige ke Muara dan Muara ke Parapat berhasil dihitung "
+                "[MCP:hitung_rute_optimal]."
+            ),
+        ]
+    )
+    agent = TobaReActAgent(
+        genai_client=fake_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+
+    async def _run():
+        events = [
+            event
+            async for event in agent.astream_events(
+                "Hitung rute Balige ke Muara dan lanjutkan dari Muara ke Parapat.",
+                options=AgentRunOptions(
+                    preferred_algorithm="ucs",
+                    preferred_graph_mode="extended",
+                    stream_delay_sec=0.0,
+                ),
+            )
+        ]
+        return events[-1]["response"]
+
+    res = asyncio.run(_run())
+
+    assert res.status == "COMPLETED"
+    route_steps = [step for step in res.steps if step.action == "hitung_rute_optimal"]
+    assert len(route_steps) == 2
+    assert all(not step.is_error for step in route_steps)
+    assert route_steps[0].action_input["daftar_tujuan"] == ["Muara"]
+    assert route_steps[1].action_input["titik_awal"] == "Muara"
+    assert all(step.action_input["algoritma"] == "ucs" for step in route_steps)
+    assert all(step.action_input["mode_graf"] == "extended" for step in route_steps)
+
+    response_parts = fake_client.calls[1]["contents"][-1].parts
+    assert [part.function_response.id for part in response_parts] == [
+        "route-muara",
+        "route-parapat",
+    ]
 
 
 def test_agent_duplicate_action_breaker_stops_loop(isolated_operational_db: Path) -> None:

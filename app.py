@@ -138,6 +138,12 @@ TOBA_ULOS_COLOR = gr.themes.Color(
 )
 
 
+# Usulan pemecahan bertahap (belum diterapkan):
+# 1. Pindahkan CUSTOM_CSS ke src/ui_styles.py.
+# 2. Pisahkan token CSS dalam LAYOUT_HEAD_HTML ke berkas gaya yang sama.
+# 3. Pindahkan JavaScript drawer/tab dari LAYOUT_HEAD_HTML ke src/ui_scripts.py.
+# 4. Ekstrak handler chat, konfirmasi, dan reset ke src/ui_handlers.py dengan dependensi eksplisit.
+# 5. Biarkan app.py merakit komponen Gradio dan menghubungkan handler tanpa mengubah kontrak UI.
 def build_theme() -> gr.themes.Soft:
     """Bangun tema Gradio 6 bernuansa Warm Alabaster & Forest Lake (Stitch Reference)."""
     theme = gr.themes.Soft(
@@ -146,18 +152,12 @@ def build_theme() -> gr.themes.Soft:
         neutral_hue=gr.themes.colors.stone,
         radius_size=gr.themes.sizes.radius_md,
         spacing_size=gr.themes.sizes.spacing_md,
-        font=(
-            "OpenAI Sans",
-            "Source Sans 3",
-            "Segoe UI",
-            "ui-sans-serif",
-            "system-ui",
-            "sans-serif",
-        ),
+        font=("Segoe UI", "system-ui", "-apple-system", "Roboto", "Helvetica Neue", "Arial", "sans-serif"),
         font_mono=(
-            "IBM Plex Mono",
             "Consolas",
+            "SFMono-Regular",
             "ui-monospace",
+            "Menlo",
             "monospace",
         ),
     )
@@ -190,11 +190,11 @@ def build_theme() -> gr.themes.Soft:
 
 CUSTOM_CSS = """
 code, pre, .toba-mono, .toba-mono-idx, .toba-cite-id, .toba-cite-score, .toba-tool-chip {
-  font-family: "IBM Plex Mono", Consolas, ui-monospace, monospace !important;
+  font-family: Consolas, "SFMono-Regular", ui-monospace, Menlo, monospace !important;
   font-variant-numeric: tabular-nums;
 }
 .contain, .wrap {
-  font-family: "OpenAI Sans", "Source Sans 3", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 a[href], button, summary, select, label[for], input[type="checkbox"], input[type="radio"] {
   cursor: pointer;
@@ -619,7 +619,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   border-radius: 6px;
   background: var(--toba-accent-tint);
   color: var(--toba-accent-tint-text) !important;
-  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-family: Consolas, "SFMono-Regular", ui-monospace, Menlo, monospace;
   font-size: 0.75rem;
   line-height: 16px;
   font-weight: 500;
@@ -1181,33 +1181,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 }
 """
 
-LAYOUT_HEAD_HTML = """<link rel="preconnect" href="https://cdn.openai.com" crossorigin>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style id="toba-theme-tokens">
-@font-face {
-  font-family: "OpenAI Sans";
-  src: url("https://cdn.openai.com/common/fonts/openai-sans/v4/OpenAISans-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "OpenAI Sans";
-  src: url("https://cdn.openai.com/common/fonts/openai-sans/v4/OpenAISans-Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "OpenAI Sans";
-  src: url("https://cdn.openai.com/common/fonts/openai-sans/v4/OpenAISans-Semibold.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
+LAYOUT_HEAD_HTML = """<style id="toba-theme-tokens">
 :root,
 html[data-theme="light"]:root,
 html[data-theme="light"] body,
@@ -1330,7 +1304,7 @@ body,
 .gradio-container {
   background: var(--toba-canvas) !important;
   color: var(--toba-text) !important;
-  font-family: "OpenAI Sans", "Source Sans 3", "Segoe UI", ui-sans-serif, system-ui, sans-serif !important;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif !important;
 }
 .toba-header-bar .toba-icon-sun {
   display: none !important;
@@ -1466,6 +1440,20 @@ html:not([data-theme="light"]) .dark .toba-header-bar .toba-icon-moon {
     var toggle = sb && sb.querySelector(':scope > .toggle-button');
     if (toggle) toggle.click();
     setTimeout(syncDrawerState, 30);
+    if (selector === '.sidebar.right') {
+      setTimeout(function () {
+        var rightSb = document.querySelector('.sidebar.right.open');
+        if (rightSb) resetRightPanelScroll(rightSb);
+      }, 60);
+    }
+  }
+
+  function resetRightPanelScroll(rightSb) {
+    if (!rightSb) return;
+    var scrollables = [rightSb].concat(Array.prototype.slice.call(rightSb.querySelectorAll('*')));
+    scrollables.forEach(function (element) {
+      if (element.scrollTop) element.scrollTop = 0;
+    });
   }
 
   function ensureRightPanelTab(tabLabelText) {
@@ -1483,6 +1471,7 @@ html:not([data-theme="light"]) .dark .toba-header-bar .toba-icon-moon {
           break;
         }
       }
+      resetRightPanelScroll(rightSb);
       syncDrawerState();
     }, 60);
   }
@@ -1490,6 +1479,13 @@ html:not([data-theme="light"]) .dark .toba-header-bar .toba-icon-moon {
   document.addEventListener('click', function (ev) {
     var target = ev.target && ev.target.closest ? ev.target : null;
     if (!target) return;
+
+    var rightPanelTab = target.closest('.sidebar.right [role="tab"]');
+    if (rightPanelTab) {
+      setTimeout(function () {
+        resetRightPanelScroll(document.querySelector('.sidebar.right'));
+      }, 80);
+    }
 
     var themeBtn = target.closest('#btn-theme-toggle');
     if (themeBtn) {
@@ -1837,6 +1833,7 @@ def build_app(
         }
         local_map = last_map
         turn_map: dict[str, Any] | None = None
+        turn_route_maps: list[dict[str, Any]] = []
         collected_steps: list[Any] = []
         verified_citations: list[EvidenceRecord] = []
         latest_audit: CitationAuditResult | None = None
@@ -1944,6 +1941,22 @@ def build_app(
                 if extracted is not None:
                     local_map = extracted
                     turn_map = extracted
+                    if extracted.get("kind") == "route":
+                        route_key = (
+                            tuple(extracted.get("lintasan") or []),
+                            extracted.get("total_jarak_km"),
+                            extracted.get("mode_graf_dipakai"),
+                        )
+                        known_route_keys = {
+                            (
+                                tuple(route.get("lintasan") or []),
+                                route.get("total_jarak_km"),
+                                route.get("mode_graf_dipakai"),
+                            )
+                            for route in turn_route_maps
+                        }
+                        if route_key not in known_route_keys:
+                            turn_route_maps.append(extracted)
                     map_iframe_html, route_card_html = render_toba_map_html(
                         local_map, graph_mode=graph_mode
                     )
@@ -2015,6 +2028,7 @@ def build_app(
                 final_response.answer,
                 final_response.citations,
                 map_payload=turn_map,
+                map_payloads=turn_route_maps,
                 interactive_citations=True,
             )
             if inline_details:
