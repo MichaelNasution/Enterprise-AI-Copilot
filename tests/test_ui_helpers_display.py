@@ -57,3 +57,18 @@ def test_pending_activity_does_not_duplicate_title() -> None:
     msg = build_activity_message([], is_pending=True, status_text="Langkah 1: model menalar")
     assert msg is not None
     assert msg["content"].strip("- ").strip() != msg["metadata"]["title"]
+
+
+def test_plus_minus_distance_becomes_sekitar():
+    from src.ui_helpers import humanize_jargon
+
+    out = humanize_jargon("Jarak (±10,24 km) dan ±43,32 km, toleransi ±5%.")
+    assert "sekitar 10,24 km" in out and "sekitar 43,32 km" in out
+    assert "±5%" in out
+
+
+def test_catatan_moved_to_own_paragraph():
+    from src.ui_helpers import humanize_jargon
+
+    out = humanize_jargon("Total 75 km. Catatan: jadwal feri berubah.")
+    assert "\n\nCatatan: jadwal feri berubah." in out

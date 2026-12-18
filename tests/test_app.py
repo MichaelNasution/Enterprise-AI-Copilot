@@ -220,7 +220,7 @@ def test_ui_helpers_chat_first_formatting_and_activity():
         "Diatur dalam Perpres [perpres_81_2014_c01]."
     )
     formatted = format_answer_for_display(raw, cites)
-    assert "± 75,42 km [1]." in formatted
+    assert "sekitar 75,42 km [1]." in formatted
     assert "[1] [1]" not in formatted
     assert "[2]" in formatted
     assert "<details>" in formatted

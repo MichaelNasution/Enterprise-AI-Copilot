@@ -1373,11 +1373,21 @@ html:not([data-theme="light"]) .dark .toba-header-bar .toba-icon-moon {
   padding-right: 0 !important;
 }
 @media (min-width: 1024px) {
+  html, body {
+    height: 100dvh !important;
+    overflow: hidden !important;
+  }
+  .gradio-container,
+.gradio-container > .main {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+}
   .sidebar-parent:has(.sidebar.open:not(.right)) {
     padding-left: 280px !important;
   }
   .sidebar-parent:has(.sidebar.open.right) {
-    padding-right: 380px !important;
+    padding-right: 420px !important;
   }
 }
 </style>

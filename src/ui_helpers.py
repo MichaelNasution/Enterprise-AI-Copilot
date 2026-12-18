@@ -46,7 +46,10 @@ _JARGON_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"`?estimated_ferry_crossing`?"), "estimasi penyeberangan feri"),
     (re.compile(r"`?osrm_verified_road`?"), "jalan darat terverifikasi OSRM"),
     (re.compile(r"\s*\((?:Milestone|M)\s*\d+(?:\s*/\s*\d+)?\)"), ""),
-    (re.compile(r"\b[Gg]raf simulasi internal\b"), "graf jaringan Toba Copilot"),
+    (re.compile(r"\b[Gg]raf simulasi internal\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"\b[Gg]raf (?:internal|jaringan Toba Copilot)\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"±\s?(?=\d[\d.,]*\s?(?:km|m|meter|menit|jam)\b)"), "sekitar "),
+    (re.compile(r"(?<=[\s(])\s*(?:Catatan|Catatan penting):\s*"), "\n\nCatatan: "),
 )
 
 

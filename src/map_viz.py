@@ -239,7 +239,7 @@ def _format_verif_badge(distance_summary: dict[str, Any]) -> str:
         )
     if est_cnt > 0:
         parts.append(
-            f"<span class='toba-badge toba-badge-est'>Estimasi Feri/Graf: "
+            f"<span class='toba-badge toba-badge-est'>Estimasi penyeberangan feri: "
             f"{est_cnt} ruas ({est_total_km:.2f} km)</span>"
         )
     return " ".join(parts)
@@ -412,7 +412,7 @@ def render_toba_map_html(
             f"<div class='toba-kpi'><span>{total_label}</span><b>{total_km} km</b></div>"
             f"<div class='toba-kpi'><span>Algoritma</span><b>{html.escape(algo_label)}</b></div>"
             f"<div class='toba-kpi'><span>Waktu Komputasi</span><b>{compute_ms} ms</b></div>"
-            f"<div class='toba-kpi'><span>Node Diekspansi</span><b>{expanded} ({html.escape(str(mode_graf))})</b></div>"
+            f"<div class='toba-kpi'><span>Simpul Diperiksa</span><b>{expanded} simpul</b></div>"
             "</div>"
             f"<div class='toba-badge-row'>{verif_badges}</div>"
             f"{comp_html}"
