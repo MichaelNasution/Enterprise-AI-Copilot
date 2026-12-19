@@ -254,6 +254,10 @@ def test_prior_verified_amounts_are_explicit_per_run_and_system_prompt_requires_
     assert "Rp350.000" not in isolated_session.answer
     assert "tidak dapat diverifikasi" in isolated_session.answer
     assert "WAJIB panggil alat terkait lagi" in agent_core.SYSTEM_PROMPT
+    assert (
+        "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET"
+        in agent_core.SYSTEM_PROMPT
+    )
 
 
 def test_greeting_instruction_is_only_added_for_empty_conversation_history(
@@ -282,6 +286,8 @@ def test_greeting_instruction_is_only_added_for_empty_conversation_history(
     assert "PETUNJUK SAPAAN GILIRAN PERTAMA" not in later_system_instruction
     assert "menyatu dalam paragraf yang sama dengan kalimat pembuka" in first_system_instruction
     assert "Jangan jadikan sapaan sebagai paragraf tersendiri" in first_system_instruction
+    assert "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET" in first_system_instruction
+    assert "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET" in later_system_instruction
 
 
 def test_agent_hybrid_rag_plus_mcp_multistep(isolated_operational_db: Path) -> None:
