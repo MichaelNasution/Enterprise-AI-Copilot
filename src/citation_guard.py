@@ -28,6 +28,10 @@ _MULTI_ID_TAG_RE = re.compile(r"\[(" + _ID_ALT + r"(?:\s*[,;]\s*" + _ID_ALT + r"
 _SENTENCE_SPLIT_RE = re.compile(r"(?<![0-9])(?<!\bNo)(?<!\bKec)(?<!\bKab)(?<=[.!?])\s+")
 
 
+def _normalize_name_match(value: Any) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
 @dataclass(frozen=True)
 class EvidenceRecord:
     """Satu entri bukti faktual yang benar-benar diterima pada sesi permintaan saat ini."""
@@ -156,6 +160,7 @@ class EvidenceRegistry:
                         "tool": tool_name,
                         "record_id": rec_id,
                         "source_sheet": rec.get("source_sheet"),
+                        "nama": str(rec.get("nama") or ""),
                     },
                 )
                 self.register(evidence, aliases=[rec_id])
@@ -174,6 +179,7 @@ class EvidenceRegistry:
                         "tool": tool_name,
                         "record_id": sec_id,
                         "source_sheet": sec.get("source_sheet"),
+                        "nama": str(rec.get("nama") or ""),
                     },
                 )
                 self.register(sec_ev, aliases=[sec_id])
@@ -198,7 +204,11 @@ class EvidenceRegistry:
                     source_kind="mcp_tool",
                     label=str(item.get("nama") or rec_id),
                     excerpt=f"{item.get('nama')} | tarif={item.get('tarif_ringkas')}",
-                    metadata={"tool": tool_name, "record_id": rec_id},
+                    metadata={
+                        "tool": tool_name,
+                        "record_id": rec_id,
+                        "nama": str(item.get("nama") or ""),
+                    },
                 )
                 self.register(ev, aliases=[rec_id, f"MCP:cek_detail_lokasi | {rec_id}"])
                 added.append(ev)
@@ -229,7 +239,12 @@ class EvidenceRegistry:
                         f"{var_name}={item.get('nama')} | "
                         f"biaya=Rp{item.get('biaya_dipakai')}"
                     ),
-                    metadata={"tool": tool_name, "record_id": rec_id, "variabel": var_name},
+                    metadata={
+                        "tool": tool_name,
+                        "record_id": rec_id,
+                        "variabel": var_name,
+                        "nama": str(item.get("nama") or ""),
+                    },
                 )
                 self.register(ev, aliases=[rec_id])
                 added.append(ev)
@@ -298,6 +313,30 @@ class EvidenceRegistry:
         leading_id = inner.split("|", 1)[0].strip()
         canonical = self._aliases.get(inner.lower()) or self._aliases.get(leading_id.lower())
         return self._records.get(canonical) if canonical else None
+
+    def lookup_name_tag(self, raw_tag: str) -> EvidenceRecord | None:
+        """Petakan tag nama ke satu-satunya catatan bukti yang cocok pada giliran ini."""
+        parts = raw_tag.strip().split("|", 1)
+        if len(parts) != 2:
+            return None
+
+        tool_name = re.sub(r"^MCP\s*:\s*", "", parts[0].strip(), flags=re.IGNORECASE)
+        tool_key = _normalize_name_match(tool_name)
+        name_key = _normalize_name_match(parts[1])
+        if not tool_key or not name_key:
+            return None
+
+        matches = []
+        for record in self._records.values():
+            metadata = record.metadata or {}
+            if _normalize_name_match(metadata.get("tool")) != tool_key:
+                continue
+            if any(
+                _normalize_name_match(metadata.get(field)) == name_key
+                for field in ("nama", "judul")
+            ):
+                matches.append(record)
+        return matches[0] if len(matches) == 1 else None
 
     def all_records(self) -> list[EvidenceRecord]:
         """Kembalikan seluruh entri bukti yang teregistrasi pada permintaan ini."""
@@ -512,11 +551,30 @@ def verify_and_clean_citations(
     """Audit setiap sitasi pada jawaban akhir terhadap EvidenceRegistry sesi aktif."""
     raw_text = _normalize_wrapped_mcp_tags(expand_multi_id_tags((answer or "").strip()))
     raw_tags = extract_citation_tags(raw_text)
+    warnings: list[str] = []
+    seen_name_tags: set[str] = set()
+    name_lookup = getattr(registry, "lookup_name_tag", None)
+    if callable(name_lookup):
+        for tag in raw_tags:
+            if tag in seen_name_tags or registry.lookup(tag) is not None:
+                continue
+            seen_name_tags.add(tag)
+            record = name_lookup(tag)
+            if record is None:
+                continue
+            tag_pattern = re.compile(r"\[" + re.escape(tag) + r"\]")
+            raw_text = tag_pattern.sub(
+                lambda _match: f"[{record.citation_id}]",
+                raw_text,
+            )
+            warnings.append(
+                f"Sitasi berbasis nama [{tag}] berhasil dipetakan ke "
+                f"[{record.citation_id}]."
+            )
 
     verified_by_id: dict[str, EvidenceRecord] = {}
     phantom_tags: list[str] = []
     verified_tag_count = 0
-    warnings: list[str] = []
     cleaned_answer = raw_text
     monetary_issue = False
     original_meaningful_count = _meaningful_sentence_count(raw_text)

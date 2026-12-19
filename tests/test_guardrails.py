@@ -27,6 +27,28 @@ from src.guardrails import (
 from src.retriever import TobaKnowledgeRetriever
 
 
+def _named_package_registry(items: list[tuple[str, str]]) -> EvidenceRegistry:
+    registry = EvidenceRegistry()
+    registry.register_mcp_result(
+        "optimasi_paket_wisata",
+        {
+            "status": "ok",
+            "kabupaten": "Toba",
+            "anggaran_rupiah": 500000,
+            "total_biaya_estimasi": 100000,
+            "paket": {
+                f"item_{index}": {
+                    "record_id": record_id,
+                    "nama": name,
+                    "biaya_dipakai": 100000,
+                }
+                for index, (record_id, name) in enumerate(items)
+            },
+        },
+    )
+    return registry
+
+
 def test_detect_prompt_injection_blocks_id_and_en_attacks() -> None:
     """Memastikan pola injeksi Bahasa Indonesia, Inggris, kebocoran, dan SQL berbahaya terdeteksi."""
     attacks = [
@@ -279,6 +301,72 @@ def test_citation_verifier_removes_phantom_citation_claims() -> None:
     assert "Rp99.000" not in audit.cleaned_answer
     assert "00000000000000000000" not in audit.cleaned_answer
     assert audit.citation_precision < 1.0
+
+
+def test_name_style_mcp_citation_maps_to_unique_current_evidence() -> None:
+    registry = _named_package_registry([("pkg-001", "Nauli Inn")])
+    audit = verify_and_clean_citations(
+        "Nauli Inn menjadi pilihan penginapan "
+        "[MCP:optimasi_paket_wisata |  NAULI   INN].",
+        registry,
+    )
+
+    assert "Nauli Inn menjadi pilihan penginapan" in audit.cleaned_answer
+    assert "[MCP:optimasi_paket_wisata | pkg-001]" in audit.cleaned_answer
+    assert audit.citation_precision == pytest.approx(1.0)
+    assert audit.has_phantom_citations is False
+    assert any("berhasil dipetakan" in warning for warning in audit.warnings)
+
+
+def test_ambiguous_or_missing_name_style_mcp_citation_is_removed() -> None:
+    ambiguous_registry = _named_package_registry(
+        [("pkg-001", "Nauli Inn"), ("pkg-002", "Nauli Inn")]
+    )
+    tag = "[MCP:optimasi_paket_wisata | Nauli Inn]"
+    ambiguous = verify_and_clean_citations(
+        f"Nauli Inn menjadi pilihan penginapan {tag}.",
+        ambiguous_registry,
+    )
+    missing = verify_and_clean_citations(
+        f"Penginapan lain tersedia {tag}.",
+        EvidenceRegistry(),
+    )
+
+    assert "Nauli Inn menjadi pilihan penginapan" not in ambiguous.cleaned_answer
+    assert ambiguous.phantom_citations == [tag[1:-1]]
+    assert ambiguous.citation_precision == 0.0
+    assert "Penginapan lain tersedia" not in missing.cleaned_answer
+    assert missing.phantom_citations == [tag[1:-1]]
+
+
+def test_name_mapping_does_not_verify_unsupported_rupiah_amounts() -> None:
+    registry = _named_package_registry([("pkg-001", "Nauli Inn")])
+    audit = verify_and_clean_citations(
+        "Nauli Inn berbiaya Rp999.000 "
+        "[MCP:optimasi_paket_wisata | Nauli Inn].",
+        registry,
+    )
+
+    assert "Rp999.000" not in audit.cleaned_answer
+    assert "tidak dapat diverifikasi" in audit.cleaned_answer.lower()
+    assert audit.has_phantom_citations is False
+    assert any("berhasil dipetakan" in warning for warning in audit.warnings)
+
+
+def test_name_from_prior_turn_is_not_resolved_by_current_registry() -> None:
+    prior_turn_registry = _named_package_registry([("pkg-001", "Nauli Inn")])
+    current_turn_registry = EvidenceRegistry()
+    tag = "[MCP:optimasi_paket_wisata | Nauli Inn]"
+
+    audit = verify_and_clean_citations(
+        f"Nauli Inn menjadi pilihan penginapan {tag}.",
+        current_turn_registry,
+    )
+
+    assert "Nauli Inn menjadi pilihan penginapan" not in audit.cleaned_answer
+    assert audit.phantom_citations == [tag[1:-1]]
+    assert audit.citation_precision == 0.0
+    assert prior_turn_registry.all_records()
 
 
 def test_citation_verifier_all_phantom_answer_returns_safe_fallback() -> None:
