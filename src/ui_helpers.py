@@ -19,6 +19,124 @@ _FILE_URI_RE = re.compile(r"file:///[^\s'\",;<>()]+", re.IGNORECASE)
 _INLINE_PM_RE = re.compile(r"\$\\pm\$|\\pm\b")
 _RAW_CITE_RE = re.compile(r"\[([^\[\]]+)\]")
 
+# Simbol LaTeX yang kerap ditulis model; delimiter inline "$" tidak diaktifkan di gr.Chatbot.
+_LATEX_SYMBOLS: dict[str, str] = {
+    "rightarrow": "→",
+    "to": "→",
+    "longrightarrow": "→",
+    "leftarrow": "←",
+    "leftrightarrow": "↔",
+    "approx": "≈",
+    "times": "×",
+    "geq": "≥",
+    "ge": "≥",
+    "leq": "≤",
+    "le": "≤",
+    "neq": "≠",
+    "cdot": "·",
+    "pm": "±",
+}
+_LATEX_SYMBOL_RE = re.compile(
+    r"\$?\\(" + "|".join(sorted(_LATEX_SYMBOLS, key=len, reverse=True)) + r")(?![A-Za-z])\$?"
+)
+_LATEX_PERCENT_RE = re.compile(r"\\%")
+
+# Identitas teknis dari keluaran alat yang tidak ramah pengguna awam.
+_JARGON_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"`?estimated_ferry_crossing`?"), "estimasi penyeberangan feri"),
+    (re.compile(r"`?osrm_verified_road`?"), "jalan darat terverifikasi OSRM"),
+    (re.compile(r"\s*\((?:Milestone|M)\s*\d+(?:\s*/\s*\d+)?\)"), ""),
+    (re.compile(r"\b[Gg]raf simulasi internal\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"\b[Gg]raf (?:rute )?(?:internal|jaringan Toba Copilot)\b"), "jaringan jalur Danau Toba"),
+    (re.compile(r"\b[Gg]raf rute\b"), "jaringan jalur"),
+    (re.compile(r"±\s?(?=\d[\d.,]*\s?(?:km|m|meter|menit|jam)\b)"), "sekitar "),
+    (re.compile(r"(?<=[\s(])\s*(?:Catatan|Catatan penting):\s*"), "\n\nCatatan: "),
+    (
+        re.compile(r"Catatan:\s*Kemunculan regulasi.*?sewaktu-waktu\.", re.DOTALL),
+        "Catatan: regulasi daerah dan tarif di data kami tidak membuktikan status pengelolaan "
+        "maupun tarif hari ini; cek ulang ke pengelola sebelum berkunjung.",
+    ),
+    (
+        re.compile(
+            r"\b[Ss]napshot(?: dari)?(?: dataset| data)?(?: internal)?(?: pariwisata)?(?: Danau Toba)?\b"
+        ),
+        "data pariwisata kami",
+    ),
+)
+
+_SOFT_WRAP_RE = re.compile(r"(?<=[^\s])[ \t]*\n(?=[A-Za-z(\"'])")
+_DISCLAIMER_SENTENCE_PART_RE = r"(?:[^.!?\n]|\.(?=\d))*"
+_DISCLAIMER_VARIANT_RE = re.compile(
+    r"(?i)(?:catatan:\s*)?"
+    + _DISCLAIMER_SENTENCE_PART_RE
+    + r"(?:snapshot|data pariwisata kami|data internal|dataset internal)"
+    + _DISCLAIMER_SENTENCE_PART_RE
+    + r"(?:[.!?](?=\s|$)|$)"
+)
+_NUMERIC_TOKEN_RE = re.compile(r"\d(?:[\d.,]*\d)?")
+_STANDARD_DISCLAIMER = (
+    "Catatan: tarif dan status berasal dari data pariwisata kami, "
+    "bukan data langsung pengelola, dan dapat berubah."
+)
+
+
+def join_soft_wraps(text: str) -> str:
+    """Gabungkan baris baru liar di tengah kalimat; daftar, judul, tabel, dan paragraf baru tidak diubah."""
+    return _SOFT_WRAP_RE.sub(" ", str(text or ""))
+
+
+def clean_inline_latex(text: str) -> str:
+    """Ubah simbol LaTeX inline (mis. $\\rightarrow$) menjadi karakter Unicode agar tidak tampil mentah."""
+    cleaned = _LATEX_SYMBOL_RE.sub(lambda m: _LATEX_SYMBOLS[m.group(1)], str(text or ""))
+    return _LATEX_PERCENT_RE.sub("%", cleaned)
+
+
+def humanize_jargon(text: str) -> str:
+    """Ganti identitas teknis internal dengan istilah yang mudah dipahami pengguna."""
+    cleaned = str(text or "")
+    for pattern, replacement in _JARGON_REPLACEMENTS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned
+
+
+def normalize_disclaimer(text: str) -> str:
+    """Seragamkan catatan batas data hanya pada teks yang akan ditampilkan."""
+    def _normalize(match: re.Match[str]) -> str:
+        sentence = match.group(0)
+        if _NUMERIC_TOKEN_RE.search(sentence):
+            return f"{sentence.rstrip()}\n\n{_STANDARD_DISCLAIMER}"
+        return _STANDARD_DISCLAIMER
+
+    return _DISCLAIMER_VARIANT_RE.sub(_normalize, str(text or ""))
+
+
+_CHIP_RE = re.compile(r"<a href='#toba-cite-(\d+)' class='toba-inline-cite'>\[\d+\]</a>|\[(\d+)\]")
+
+
+def _thin_repeated_chips(text: str, min_repeats: int = 3) -> str:
+    """Per paragraf, pertahankan chip sitasi pertama bila nomor yang sama berulang >= min_repeats kali."""
+    paragraphs = re.split(r"(\n\s*\n)", text)
+    for idx, block in enumerate(paragraphs):
+        counts: dict[str, int] = {}
+        for m in _CHIP_RE.finditer(block):
+            counts[m.group(1) or m.group(2)] = counts.get(m.group(1) or m.group(2), 0) + 1
+        repeated = {n for n, c in counts.items() if c >= min_repeats}
+        if not repeated:
+            continue
+        seen: set[str] = set()
+
+        def _keep(m: re.Match[str]) -> str:
+            num = m.group(1) or m.group(2)
+            if num not in repeated:
+                return m.group(0)
+            if num in seen:
+                return ""
+            seen.add(num)
+            return m.group(0)
+
+        paragraphs[idx] = _CHIP_RE.sub(_keep, block)
+    return "".join(paragraphs)
+
 _TOOL_LABELS: dict[str, tuple[str, str]] = {
     "cari_dokumen_pengetahuan": ("Pencarian Dokumen (RAG)", "Pencarian regulasi & SOP wisata"),
     "cek_detail_lokasi": ("Detail Lokasi", "Tarif, jam buka & fasilitas wisata"),
@@ -28,11 +146,11 @@ _TOOL_LABELS: dict[str, tuple[str, str]] = {
 }
 
 _FRIENDLY_ACTIVITY_LABELS: dict[str, str] = {
-    "cari_dokumen_pengetahuan": "Menelusuri dokumen regulasi dan informasi wisata",
-    "cek_detail_lokasi": "Memeriksa detail lokasi wisata",
+    "cari_dokumen_pengetahuan": "Mencari dokumen regulasi",
+    "cek_detail_lokasi": "Memeriksa detail lokasi",
     "cari_katalog_wisata": "Mencari daftar destinasi dan UMKM",
-    "optimasi_paket_wisata": "Menyusun paket wisata sesuai anggaran",
-    "hitung_rute_optimal": "Menghitung rute perjalanan optimal",
+    "optimasi_paket_wisata": "Menyusun paket wisata",
+    "hitung_rute_optimal": "Menghitung rute terpendek",
 }
 
 
@@ -57,16 +175,69 @@ def default_session_metrics() -> dict[str, Any]:
 
 def sanitize_ui_error(message: str, extra_secrets: tuple[str, ...] = ()) -> str:
     """Samarkan kunci rahasia, PII, serta jalur berkas sistem lokal sebelum tampil di UI."""
-    cleaned = sanitize_output(str(message or ""), extra_secrets=extra_secrets)
+    cleaned = str(message or "")
     cleaned = _FILE_URI_RE.sub("[LOCAL_PATH]", cleaned)
     cleaned = _WIN_PATH_RE.sub("[LOCAL_PATH]", cleaned)
     cleaned = _POSIX_FILE_RE.sub("[LOCAL_PATH]", cleaned)
+    cleaned = sanitize_output(cleaned, extra_secrets=extra_secrets)
     return cleaned.strip()
 
 
-def friendly_tool_label(tool_name: str) -> str:
+def friendly_tool_label(tool_name: str, action_input: dict[str, Any] | None = None) -> str:
     """Kembalikan label bahasa alami yang mudah dipahami wisatawan untuk nama alat agen."""
-    return _FRIENDLY_ACTIVITY_LABELS.get(str(tool_name or ""), f"Menjalankan {tool_name or 'alat'}")
+    name = str(tool_name or "")
+    if name == "hitung_rute_optimal":
+        args = action_input or {}
+        origin = str(args.get("titik_awal") or "").replace("_", " ").strip()
+        destinations = args.get("daftar_tujuan") or []
+        if isinstance(destinations, str):
+            destinations = [destinations]
+        destination = str(destinations[-1] if destinations else "").replace("_", " ").strip()
+        if origin and destination:
+            return f"Menghitung rute {origin} ke {destination}"
+    return _FRIENDLY_ACTIVITY_LABELS.get(name, "Menjalankan alat bantu")
+
+
+def build_follow_up_suggestions(steps: list[Any] | None) -> list[str]:
+    """Bangun saran lanjutan lokal setelah langkah rute atau paket wisata."""
+    valid_steps = list(steps or [])
+    route_steps = [step for step in valid_steps if getattr(step, "action", "") == "hitung_rute_optimal"]
+    if route_steps:
+        args = getattr(route_steps[-1], "action_input", {}) or {}
+        origin = str(args.get("titik_awal") or "").replace("_", " ").strip()
+        raw_destinations = args.get("daftar_tujuan") or []
+        destinations = raw_destinations
+        if isinstance(destinations, str):
+            destinations = [destinations]
+        elif not isinstance(destinations, (list, tuple)):
+            destinations = []
+        destination = str(destinations[-1] if destinations else "").replace("_", " ").strip()
+        suggestions = [
+            f"Susun paket wisata di sekitar {destination}"
+            if destination
+            else "Susun paket wisata di sekitar destinasi ini"
+        ]
+        if origin and destination:
+            suggestions.append(f"Hitung rute pulang dari {destination} ke {origin}")
+    elif any(getattr(step, "action", "") == "optimasi_paket_wisata" for step in valid_steps):
+        suggestions = [
+            "Tampilkan paket paling hemat",
+            "Prioritaskan kualitas",
+            "Rute antar destinasi dalam paket",
+        ]
+    else:
+        return []
+
+    return [suggestion for suggestion in suggestions if len(suggestion) <= 60]
+
+
+def format_streaming_answer(partial: str, citations: list[EvidenceRecord] | None = None) -> str:
+    """Format teks parsial saat streaming: tutup tag sitasi yang terpotong dan ubah ke chip bernomor."""
+    text = str(partial or "")
+    last_open = text.rfind("[")
+    if last_open != -1 and "]" not in text[last_open:]:
+        text = text[:last_open].rstrip()
+    return format_answer_for_display(text, citations, interactive_citations=True)
 
 
 def format_answer_for_display(
@@ -74,10 +245,17 @@ def format_answer_for_display(
     citations: list[EvidenceRecord] | None = None,
     *,
     map_payload: dict[str, Any] | None = None,
+    map_payloads: list[dict[str, Any]] | None = None,
     interactive_citations: bool = False,
 ) -> str:
     """Rapikan sitasi mentah [MCP:...]/[chunk_id] menjadi rujukan bernomor dan bersihkan LaTeX inline."""
-    text = _INLINE_PM_RE.sub("±", str(answer or "").strip())
+    text = normalize_disclaimer(
+        join_soft_wraps(
+            humanize_jargon(
+                clean_inline_latex(_INLINE_PM_RE.sub("±", str(answer or "").strip()))
+            )
+        )
+    )
     if not text:
         return text
 
@@ -86,6 +264,11 @@ def format_answer_for_display(
 
     if citations:
         by_id = {rec.citation_id.strip(): rec for rec in citations if rec.citation_id.strip()}
+        route_records = [
+            rec for rec in citations if rec.metadata.get("tool") == "hitung_rute_optimal"
+        ]
+        if route_records:
+            by_id["MCP:hitung_rute_optimal"] = route_records[-1]
         if by_id:
             def _replace_cite(match: re.Match[str]) -> str:
                 raw_id = match.group(1).strip()
@@ -110,19 +293,28 @@ def format_answer_for_display(
                 )
             else:
                 text = re.sub(r"(\[\d+\])(?:[ \t]*\1)+", r"\1", text)
+            text = _thin_repeated_chips(text)
+
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
 
     blocks: list[str] = []
-    if map_payload and map_payload.get("kind") == "route":
-        lintasan = list(map_payload.get("lintasan") or [])
+    route_payloads = [
+        payload for payload in (map_payloads or []) if payload.get("kind") == "route"
+    ]
+    if map_payload and map_payload.get("kind") == "route" and map_payload not in route_payloads:
+        route_payloads.append(map_payload)
+    for route_idx, route_payload in enumerate(route_payloads, 1):
+        lintasan = list(route_payload.get("lintasan") or [])
         if lintasan:
             chain = " · ".join(str(node).replace("_", " ").strip() for node in lintasan if str(node).strip())
         else:
-            raw_chain = str(map_payload.get("lintasan_teks") or "")
+            raw_chain = str(route_payload.get("lintasan_teks") or "")
             chain = raw_chain.replace("_", " ").replace("->", "·").replace("→", "·").strip()
         if chain:
+            banner_label = "Rute utama:" if len(route_payloads) == 1 else f"Rute {route_idx}:"
             blocks.append(
                 "<div class='toba-route-banner'>"
-                "<span class='toba-route-banner-label'>Rute utama:</span> "
+                f"<span class='toba-route-banner-label'>{banner_label}</span> "
                 f"<strong class='toba-route-banner-chain'>{html.escape(chain)}</strong>"
                 "</div>"
             )
@@ -180,13 +372,17 @@ def build_activity_message(
         dur = float(getattr(step, "duration_ms", 0.0) or 0.0)
         total_ms += dur
         is_err = bool(getattr(step, "is_error", False))
-        friendly = friendly_tool_label(action)
+        friendly = friendly_tool_label(action, getattr(step, "action_input", None))
         status_note = "gagal" if is_err else "selesai"
-        lines.append(f"- {friendly} (`{action}` · {status_note}, {dur:.0f} ms)")
+        duration_text = f"{dur / 1000.0:.1f}".replace(".", ",")
+        lines.append(f"- {friendly} · {status_note} · {duration_text} dtk")
 
     if is_pending and status_text:
+        pending_label = sanitize_ui_error(status_text).rstrip(".… ")
         if not lines:
-            lines.append(f"- {sanitize_ui_error(status_text)}")
+            lines.append(f"- {pending_label or 'Memproses pertanyaan'} · berjalan")
+        elif pending_label and not any(pending_label in line for line in lines):
+            lines.append(f"- {pending_label} · berjalan")
         title = sanitize_ui_error(status_text)
     elif valid_steps:
         title = f"Aktivitas asisten ({len(valid_steps)} langkah)"
@@ -439,7 +635,7 @@ def render_mcp_status_html(
     gem_cls = "st-accent" if gem.get("status") in {"ready", "configured"} else "st-alert"
     rag_state = f"{rag.get('chunk_count', 0)} chunk" if rag.get("status") == "ready" else "Belum Siap"
     rag_cls = "st-accent" if rag.get("status") == "ready" else "st-alert"
-    mcp_state = f"{len(mcp.get('tools') or [])} alat" if mcp.get("status") in {"ready", "standby"} else "Terputus"
+    mcp_state = f"{len(_TOOL_LABELS)} alat" if mcp.get("status") in {"ready", "standby"} else "Terputus"
     mcp_cls = "st-accent" if mcp.get("status") in {"ready", "standby"} else "st-alert"
 
     rows: list[str] = []

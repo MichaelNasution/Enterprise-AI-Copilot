@@ -195,9 +195,50 @@ def extract_map_payload_from_tool(
     return None
 
 
-def _wrap_folium_iframe(folium_map: folium.Map, *, height_px: int = 350) -> str:
+def _wrap_folium_iframe(
+    folium_map: folium.Map,
+    *,
+    fallback_items: list[str] | None = None,
+    height_px: int = 350,
+) -> str:
     """Bungkus HTML peta Folium di dalam iframe srcdoc ter-escape agar aman di Gradio 6."""
     raw_html = folium_map.get_root().render()
+    fallback_list = "".join(
+        f"<li>{html.escape(str(item))}</li>" for item in (fallback_items or [])
+    )
+    fallback_html = (
+        "<div id='toba-map-fallback' style='display:none;padding:16px;font:14px/1.5 sans-serif;"
+        "color:#293b39;background:#f7f5f0;'>"
+        "<b>Peta tidak dapat dimuat, periksa koneksi internet</b>"
+        + (f"<ul style='margin:8px 0 0;padding-left:22px;'>{fallback_list}</ul>" if fallback_list else "")
+        + "</div>"
+    )
+    fallback_script = """<script>
+(function () {
+  function syncMapFallback() {
+    var fallback = document.getElementById('toba-map-fallback');
+    if (!fallback) return;
+    var ready = !!window.L && !!document.querySelector('.leaflet-container');
+    fallback.style.display = ready ? 'none' : 'block';
+    document.querySelectorAll('.folium-map').forEach(function (map) {
+      map.style.display = ready ? '' : 'none';
+    });
+  }
+  window.addEventListener('error', function (event) {
+    if (!window.L && event.target && /^(SCRIPT|LINK)$/i.test(event.target.tagName)) {
+      setTimeout(syncMapFallback, 0);
+    }
+  }, true);
+  window.addEventListener('load', syncMapFallback);
+  setTimeout(syncMapFallback, 12000);
+})();
+</script>"""
+    if "<head>" in raw_html:
+        raw_html = raw_html.replace("<head>", "<head>" + fallback_script, 1)
+    if "</body>" in raw_html:
+        raw_html = raw_html.replace("</body>", fallback_html + "</body>", 1)
+    else:
+        raw_html += fallback_html + fallback_script
     escaped = html.escape(raw_html, quote=True)
     return (
         "<div class='toba-map-frame'>"
@@ -239,7 +280,7 @@ def _format_verif_badge(distance_summary: dict[str, Any]) -> str:
         )
     if est_cnt > 0:
         parts.append(
-            f"<span class='toba-badge toba-badge-est'>Estimasi Feri/Graf: "
+            f"<span class='toba-badge toba-badge-est'>Estimasi penyeberangan feri: "
             f"{est_cnt} ruas ({est_total_km:.2f} km)</span>"
         )
     return " ".join(parts)
@@ -286,7 +327,8 @@ def render_toba_map_html(
             "atau paket/lokasi wisata untuk memvisualisasikan lintasan optimal A*/UCS dan pin destinasi.</p>"
             "</div>"
         )
-        return _wrap_folium_iframe(fmap), summary_html
+        fallback_items = [meta.display_name for meta in node_meta.values()]
+        return _wrap_folium_iframe(fmap, fallback_items=fallback_items), summary_html
 
     kind = map_payload.get("kind")
     coords = list(map_payload.get("coords") or [])
@@ -366,7 +408,7 @@ def render_toba_map_html(
         path_text = html.escape(str(map_payload.get("lintasan_teks") or ""))
         summary = map_payload.get("ringkasan_sumber_jarak") or {}
         verif_badges = _format_verif_badge(summary)
-        total_label = "Estimasi Total M1" if summary.get("segmen_estimasi") else "Total Jarak M1"
+        total_label = "Estimasi Total Jarak" if summary.get("segmen_estimasi") else "Total Jarak"
 
         comp = map_payload.get("perbandingan_algoritma") or {}
         astar_info = comp.get("astar") or {}
@@ -412,7 +454,7 @@ def render_toba_map_html(
             f"<div class='toba-kpi'><span>{total_label}</span><b>{total_km} km</b></div>"
             f"<div class='toba-kpi'><span>Algoritma</span><b>{html.escape(algo_label)}</b></div>"
             f"<div class='toba-kpi'><span>Waktu Komputasi</span><b>{compute_ms} ms</b></div>"
-            f"<div class='toba-kpi'><span>Node Diekspansi</span><b>{expanded} ({html.escape(str(mode_graf))})</b></div>"
+            f"<div class='toba-kpi'><span>Simpul Diperiksa</span><b>{expanded} simpul</b></div>"
             "</div>"
             f"<div class='toba-badge-row'>{verif_badges}</div>"
             f"{comp_html}"
@@ -420,7 +462,14 @@ def render_toba_map_html(
             f"{gmaps_btn}"
             "</div>"
         )
-        return _wrap_folium_iframe(fmap), metrics_html
+        fallback_items = [
+            str(name).replace("_", " ")
+            for name in (map_payload.get("lintasan") or [])
+        ] or [
+            str(point.get("display_name", point.get("node", "-")))
+            for point in coords
+        ]
+        return _wrap_folium_iframe(fmap, fallback_items=fallback_items), metrics_html
 
     # Package M2 atau Places dari SQLite
     valid_pts = [(float(c["lat"]), float(c["lon"])) for c in coords]
@@ -491,4 +540,34 @@ def render_toba_map_html(
             "</div>"
         )
 
-    return _wrap_folium_iframe(fmap), metrics_html
+    fallback_items = [
+        str(point.get("display_name", "-")) for point in coords
+    ]
+    return _wrap_folium_iframe(fmap, fallback_items=fallback_items), metrics_html
+
+
+def render_toba_map_collection_html(
+    map_payloads: list[dict[str, Any]],
+    *,
+    graph_mode: str = "extended",
+) -> tuple[str, str]:
+    """Renderel seluruh payload peta dalam satu giliran, termasuk beberapa hasil rute."""
+    if not map_payloads:
+        return render_toba_map_html(None, graph_mode=graph_mode)
+    if len(map_payloads) == 1:
+        return render_toba_map_html(map_payloads[0], graph_mode=graph_mode)
+
+    map_sections: list[str] = []
+    metric_sections: list[str] = []
+    for index, payload in enumerate(map_payloads, start=1):
+        map_html, metrics_html = render_toba_map_html(payload, graph_mode=graph_mode)
+        heading = "Rute" if payload.get("kind") == "route" else "Peta"
+        map_sections.append(
+            "<section class='toba-turn-map'>"
+            f"<h3>{heading} {index}</h3>{map_html}</section>"
+        )
+        metric_sections.append(
+            "<section class='toba-turn-map-metrics'>"
+            f"<h3>{heading} {index}</h3>{metrics_html}</section>"
+        )
+    return "\n".join(map_sections), "\n".join(metric_sections)

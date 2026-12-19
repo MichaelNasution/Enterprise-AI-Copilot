@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_core import TobaReActAgent
+from agent_core import AgentRunOptions, TobaReActAgent, _extract_model_turn
 from mcp_server import mcp
 from src.build_operational_db import build_operational_db
 from src.mcp_client import TobaMCPClient
@@ -75,6 +76,38 @@ def _fake_text_response(
     )
 
 
+def test_extract_model_turn_concatenates_text_parts_without_synthetic_newlines() -> None:
+    def _response(*parts: Any) -> Any:
+        return SimpleNamespace(
+            candidates=[
+                SimpleNamespace(
+                    content=SimpleNamespace(parts=list(parts)),
+                )
+            ],
+            text=None,
+        )
+
+    def _part(text: str, *, thought: bool = False) -> Any:
+        return SimpleNamespace(function_call=None, text=text, thought=thought)
+
+    amount_response = _response(
+        _part("Berikut paket wisata dengan anggaran Rp35"),
+        _part("0.000 dengan komponen UMKM:"),
+    )
+    assert _extract_model_turn(amount_response)[2] == (
+        "Berikut paket wisata dengan anggaran Rp350.000 dengan komponen UMKM:"
+    )
+
+    place_response = _response(_part("Nauli Inn, T"), _part("oba"))
+    assert _extract_model_turn(place_response)[2] == "Nauli Inn, Toba"
+
+    source_newline_response = _response(_part("Baris pertama\nBaris kedua"))
+    assert _extract_model_turn(source_newline_response)[2] == "Baris pertama\nBaris kedua"
+
+    thought_response = _response(_part("Teks jawaban"), _part("Teks internal", thought=True))
+    assert _extract_model_turn(thought_response)[2] == "Teks jawaban"
+
+
 @pytest.fixture()
 def isolated_operational_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Bangun DB operasional SQLite terisolasi untuk uji integrasi agen & MCP."""
@@ -84,7 +117,7 @@ def isolated_operational_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     return db_path
 
 
-def test_telemetry_span_percentiles_and_quadratic_tokens() -> None:
+def test_telemetry_span_percentiles_and_quadratic_tokens(caplog: pytest.LogCaptureFixture) -> None:
     """Memastikan telemetri span, persentil nearest-rank, dan rumus T(n) sesuai W11/W14."""
     # Verifikasi rumus kuadratik W11 hlm. 13: B=800, d=200
     assert estimate_quadratic_tokens(3, 800, 200) == 3000
@@ -104,12 +137,22 @@ def test_telemetry_span_percentiles_and_quadratic_tokens() -> None:
     assert sink[0]["error"] is False
     assert sink[0]["duration_ms"] >= 0.0
 
-    with pytest.raises(RuntimeError):
-        with trace_span("llm_call", "tr-test", sink, step=1):
-            raise RuntimeError("simulasi gagal")
+    synthetic_error = (
+        "Failed at 'C:\\Users\\Tester Name\\private folder\\service.db' "
+        "and /home/tester/private folder/index.bin; "
+        "token sk-testtoken-0123456789abcdef0123456789"
+    )
+    with caplog.at_level(logging.INFO, logger="toba.telemetry"):
+        with pytest.raises(RuntimeError):
+            with trace_span("llm_call", "tr-test", sink, step=1):
+                raise RuntimeError(synthetic_error)
     assert len(sink) == 2
     assert sink[1]["error"] is True
     assert sink[1]["error_type"] == "RuntimeError"
+    assert sink[1]["error_message"] == "Terjadi galat saat menjalankan langkah."
+    assert synthetic_error not in caplog.text
+    assert "private folder" not in caplog.text
+    assert "sk-testtoken" not in caplog.text
 
 
 def test_agent_rag_only_route_with_verified_citation(isolated_operational_db: Path) -> None:
@@ -186,6 +229,97 @@ def test_agent_mcp_only_route_lumban_bulbul(isolated_operational_db: Path) -> No
         c.citation_id == "MCP:cek_detail_lokasi | 9730123eaff5fd42d751" for c in res.citations
     )
     assert res.citation_audit.citation_precision == pytest.approx(1.0)
+
+
+def test_agent_passes_user_amounts_to_citation_verifier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import agent_core
+
+    monkeypatch.setattr(agent_core, "load_dotenv", lambda: None)
+    question = "Saya memiliki anggaran Rp350.000 untuk paket wisata."
+    fake_client = FakeGenAIClient(
+        [_fake_text_response("Anggaran Rp350.000 akan menjadi batas perencanaan.")]
+    )
+    agent = TobaReActAgent(
+        genai_client=fake_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+
+    response = agent.run(question)
+
+    assert response.status == "COMPLETED"
+    assert response.answer == "Anggaran Rp350.000 akan menjadi batas perencanaan."
+    assert response.citation_audit.warnings == []
+
+
+def test_prior_verified_amounts_are_explicit_per_run_and_system_prompt_requires_fresh_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import agent_core
+
+    monkeypatch.setattr(agent_core, "load_dotenv", lambda: None)
+    scripted_answer = "Anggaran Rp350.000 akan menjadi batas perencanaan."
+    agent = TobaReActAgent(
+        genai_client=FakeGenAIClient(
+            [_fake_text_response(scripted_answer), _fake_text_response(scripted_answer)]
+        ),
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+
+    async def _run(options: AgentRunOptions):
+        events = [
+            event
+            async for event in agent.astream_events(
+                "Susun paket wisata.",
+                options=options,
+            )
+        ]
+        return events[-1]["response"]
+
+    same_session = asyncio.run(
+        _run(AgentRunOptions(prior_verified_amounts=frozenset({350000})))
+    )
+    isolated_session = asyncio.run(_run(AgentRunOptions()))
+
+    assert same_session.answer == scripted_answer
+    assert "Rp350.000" not in isolated_session.answer
+    assert "tidak dapat diverifikasi" in isolated_session.answer
+    assert "WAJIB panggil alat terkait lagi" in agent_core.SYSTEM_PROMPT
+    assert (
+        "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET"
+        in agent_core.SYSTEM_PROMPT
+    )
+
+
+def test_greeting_instruction_is_only_added_for_empty_conversation_history(
+    isolated_operational_db: Path,
+) -> None:
+    first_client = FakeGenAIClient([_fake_text_response("Jawaban singkat.")])
+    first_agent = TobaReActAgent(
+        genai_client=first_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    first_agent.run("Apa kabar?", history=[])
+    first_system_instruction = first_client.calls[0]["config"].system_instruction
+
+    later_client = FakeGenAIClient([_fake_text_response("Jawaban singkat.")])
+    later_agent = TobaReActAgent(
+        genai_client=later_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    later_agent.run(
+        "Ada rute lain?",
+        history=[("user", "Apa kabar?"), ("assistant", "Horas! Saya baik.")],
+    )
+    later_system_instruction = later_client.calls[0]["config"].system_instruction
+
+    assert "PETUNJUK SAPAAN GILIRAN PERTAMA" in first_system_instruction
+    assert "PETUNJUK SAPAAN GILIRAN PERTAMA" not in later_system_instruction
+    assert "menyatu dalam paragraf yang sama dengan kalimat pembuka" in first_system_instruction
+    assert "Jangan jadikan sapaan sebagai paragraf tersendiri" in first_system_instruction
+    assert "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET" in first_system_instruction
+    assert "ATURAN PERTANYAAN LANJUTAN TENTANG FAKTA TEMPAT/PAKET" in later_system_instruction
 
 
 def test_agent_hybrid_rag_plus_mcp_multistep(isolated_operational_db: Path) -> None:
@@ -279,7 +413,125 @@ def test_agent_self_correction_after_real_mcp_tool_error(isolated_operational_db
     assert "Simpul yang tersedia" in res.steps[0].observation
     assert res.steps[1].is_error is False
     assert "Balige -> Muara -> Parapat" in res.steps[1].observation
-    assert any(c.citation_id == "MCP:hitung_rute_optimal" for c in res.citations)
+    assert any(c.citation_id.startswith("MCP:hitung_rute_optimal | ") for c in res.citations)
+
+
+def test_agent_correlates_parallel_calls_to_the_same_route_tool(
+    isolated_operational_db: Path,
+) -> None:
+    """Memastikan hasil beberapa pemanggilan rute bernama sama terikat ke ID panggilan asal."""
+    route_calls = [
+        SimpleNamespace(
+            function_call=SimpleNamespace(
+                id="route-muara",
+                name="hitung_rute_optimal",
+                args={
+                    "titik_awal": "Balige",
+                    "daftar_tujuan": ["Muara"],
+                    "algoritma": "astar",
+                    "mode_graf": "auto",
+                },
+            ),
+            text=None,
+            thought=False,
+        ),
+        SimpleNamespace(
+            function_call=SimpleNamespace(
+                id="route-parapat",
+                name="hitung_rute_optimal",
+                args={
+                    "titik_awal": "Muara",
+                    "daftar_tujuan": ["Parapat"],
+                    "algoritma": "astar",
+                    "mode_graf": "auto",
+                },
+            ),
+            text=None,
+            thought=False,
+        ),
+    ]
+    multi_call_response = SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(role="model", parts=route_calls))],
+        model_version="gemini-3.5-flash-lite",
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=300,
+            candidates_token_count=40,
+            total_token_count=340,
+        ),
+    )
+    fake_client = FakeGenAIClient(
+        [
+            multi_call_response,
+            _fake_text_response(
+                "Rute Balige ke Muara dan Muara ke Parapat berhasil dihitung "
+                "[MCP:hitung_rute_optimal]."
+            ),
+        ]
+    )
+    agent = TobaReActAgent(
+        genai_client=fake_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+
+    async def _run():
+        events = [
+            event
+            async for event in agent.astream_events(
+                "Hitung rute Balige ke Muara dan lanjutkan dari Muara ke Parapat.",
+                options=AgentRunOptions(
+                    preferred_algorithm="ucs",
+                    preferred_graph_mode="extended",
+                    stream_delay_sec=0.0,
+                ),
+            )
+        ]
+        return events[-1]["response"]
+
+    res = asyncio.run(_run())
+
+    assert res.status == "COMPLETED"
+    route_steps = [step for step in res.steps if step.action == "hitung_rute_optimal"]
+    assert len(route_steps) == 2
+    assert all(not step.is_error for step in route_steps)
+    assert route_steps[0].action_input["daftar_tujuan"] == ["Muara"]
+    assert route_steps[1].action_input["titik_awal"] == "Muara"
+    assert all(step.action_input["algoritma"] == "ucs" for step in route_steps)
+    assert all(step.action_input["mode_graf"] == "extended" for step in route_steps)
+    assert "[MCP:hitung_rute_optimal | Balige ->" in route_steps[0].observation
+    assert " -> Muara]" in route_steps[0].observation
+    assert "[MCP:hitung_rute_optimal | Muara ->" in route_steps[1].observation
+    assert " -> Parapat]" in route_steps[1].observation
+    assert res.citations[0].citation_id.startswith("MCP:hitung_rute_optimal | Muara ->")
+
+    response_parts = fake_client.calls[1]["contents"][-1].parts
+    assert [part.function_response.id for part in response_parts] == [
+        "route-muara",
+        "route-parapat",
+    ]
+
+
+def test_model_error_answer_does_not_expose_path_or_token(isolated_operational_db: Path) -> None:
+    secret_like_error = (
+        "Failed at C:\\Users\\Tester Name\\private folder\\service.db "
+        "with sk-testtoken-0123456789abcdef0123456789"
+    )
+
+    class _FailingModels:
+        def generate_content(self, **_kwargs: Any) -> Any:
+            raise RuntimeError(secret_like_error)
+
+    fake_client = SimpleNamespace(models=_FailingModels())
+    agent = TobaReActAgent(
+        genai_client=fake_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+        max_transient_retries=0,
+    )
+    response = agent.run("Halo, apakah sistem tersedia?")
+
+    assert response.status == "MODEL_ERROR"
+    assert "Gagal menghubungi model Gemini (RuntimeError)" in response.answer
+    assert "private folder" not in response.answer
+    assert "sk-testtoken" not in response.answer
 
 
 def test_agent_duplicate_action_breaker_stops_loop(isolated_operational_db: Path) -> None:

@@ -33,7 +33,7 @@ def trace_span(
     except Exception as exc:
         rec["error"] = True
         rec["error_type"] = type(exc).__name__
-        rec["error_message"] = str(exc)[:300]
+        rec["error_message"] = "Terjadi galat saat menjalankan langkah."
         raise
     finally:
         rec["duration_ms"] = round((time.perf_counter() - t0) * 1000, 2)

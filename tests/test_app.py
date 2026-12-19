@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp.exceptions import ToolError
 from gradio_client import Client
 from gradio_client.exceptions import AppError
 from matplotlib.figure import Figure
@@ -22,6 +23,7 @@ from src.citation_guard import CitationAuditResult, EvidenceRecord
 from src.map_viz import (
     build_google_maps_url,
     extract_map_payload_from_tool,
+    render_toba_map_collection_html,
     render_toba_map_html,
 )
 from src.mcp_service import ManagedMCPService
@@ -220,7 +222,7 @@ def test_ui_helpers_chat_first_formatting_and_activity():
         "Diatur dalam Perpres [perpres_81_2014_c01]."
     )
     formatted = format_answer_for_display(raw, cites)
-    assert "± 75,42 km [1]." in formatted
+    assert "sekitar 75,42 km [1]." in formatted
     assert "[1] [1]" not in formatted
     assert "[2]" in formatted
     assert "<details>" in formatted
@@ -251,7 +253,7 @@ def test_ui_helpers_chat_first_formatting_and_activity():
     assert act["metadata"]["status"] == "done"
     assert act["metadata"]["title"] == "Aktivitas asisten (1 langkah)"
     assert act["metadata"]["duration"] == 0.24
-    assert "Menghitung rute perjalanan optimal" in act["content"]
+    assert "Menghitung rute terpendek" in act["content"]
 
     assert build_activity_message([steps[1]], is_pending=False) is None
 
@@ -284,6 +286,28 @@ def test_ui_helpers_chat_first_formatting_and_activity():
     assert interactive.count("href='#toba-cite-1'") == 1
     assert "href='#toba-open-map'" in interactive
     assert "https://www.google.com/maps/dir/" in interactive
+
+
+def test_empty_state_has_four_fill_only_starter_questions():
+    cards = web_app.QUICK_SCENARIOS
+    assert len(cards) == 4
+    assert [card["display_text"].splitlines()[0] for card in cards] == [
+        "Rute",
+        "Paket UMKM",
+        "Regulasi",
+        "Kuliner dan penginapan",
+    ]
+    assert all(card["text"] for card in cards)
+    assert "Horas! Mau menjelajah Danau Toba ke mana hari ini?" in web_app.EMPTY_STATE_PLACEHOLDER
+    assert "Pilih salah satu contoh di bawah" in web_app.EMPTY_STATE_PLACEHOLDER
+
+
+def test_follow_up_html_renders_accessible_fill_buttons_only():
+    rendered = web_app._render_follow_up_html(["Susun paket wisata di sekitar Parapat"])
+    assert "<button type='button' class='toba-follow-up-btn'" in rendered
+    assert "aria-label='Isi pertanyaan: Susun paket wisata di sekitar Parapat'" in rendered
+    assert "Susun paket wisata di sekitar Parapat</button>" in rendered
+    assert web_app._render_follow_up_html([]) == ""
 
 
 def test_ui_helpers_sanitize_xss_paths_secrets_and_observability():
@@ -431,6 +455,15 @@ def test_map_and_stats_viz_rendering():
     payload_ferry = extract_map_payload_from_tool("hitung_rute_optimal", res_ferry)
     _, card_ferry = render_toba_map_html(payload_ferry, graph_mode="extended")
     assert "Estimasi" in card_ferry or "estimasi" in card_ferry
+    all_maps, all_cards = render_toba_map_collection_html(
+        [payload_road, payload_ferry],
+        graph_mode="extended",
+    )
+    assert all_maps.count("<iframe") == 2
+    assert all_maps.count("class='toba-turn-map'") == 2
+    assert all_cards.count("class='toba-turn-map-metrics'") == 2
+    assert "75.42 km" in all_cards
+    assert "Estimasi" in all_cards or "estimasi" in all_cards
 
     assert build_google_maps_url([]) is None
     single_url = build_google_maps_url([{"lat": 2.66, "lon": 98.93}])
@@ -442,6 +475,47 @@ def test_map_and_stats_viz_rendering():
     assert stats["with_coords"] >= 300
     assert isinstance(build_tourism_distribution_figure(stats), Figure)
     assert isinstance(build_algorithm_comparison_figure(res_road.get("perbandingan_algoritma")), Figure)
+
+
+@pytest.mark.parametrize(
+    "invalid_args",
+    [
+        {"algoritma": "dijkstra"},
+        {"algoritma": []},
+        {"mode_graf": "unknown"},
+        {"mode_graf": []},
+        {"batas_jarak_km": float("nan")},
+        {"batas_jarak_km": float("inf")},
+    ],
+)
+def test_route_handler_rejects_invalid_modes_and_non_finite_distance(invalid_args):
+    with pytest.raises(ToolError):
+        hitung_rute_optimal(
+            "Balige",
+            ["Muara"],
+            **invalid_args,
+        )
+
+
+def test_folium_map_has_connection_fallback_with_route_text():
+    iframe, _ = render_toba_map_html(
+        {
+            "kind": "route",
+            "lintasan": ["Balige", "Muara", "Parapat"],
+            "coords": [
+                {"lat": 2.52, "lon": 99.06, "node": "Balige", "display_name": "Balige"},
+                {"lat": 2.32, "lon": 99.02, "node": "Muara", "display_name": "Muara"},
+                {"lat": 2.66, "lon": 98.94, "node": "Parapat", "display_name": "Parapat"},
+            ],
+            "segmen": [],
+        }
+    )
+    rendered = html.unescape(iframe)
+    assert "Peta tidak dapat dimuat, periksa koneksi internet" in rendered
+    assert "<li>Balige</li>" in rendered
+    assert "<li>Muara</li>" in rendered
+    assert "<li>Parapat</li>" in rendered
+    assert "syncMapFallback" in rendered
 
 
 @pytest.mark.parametrize("mode", ["extended", "m1_baseline"])
@@ -909,6 +983,11 @@ def test_gradio_server_http_200_and_multi_session_isolation():
         assert routing_client.call_count == calls_before_offline
         assert stub_retriever.calls
         assert "perpres_81_2014_c01" in str(res_a_off[10])  # citations_html
+        offline_activities = [msg for msg in res_a_off[0] if msg.get("metadata")]
+        assert len(offline_activities) == 1
+        offline_activity_text = _extract_chat_text(offline_activities[0]["content"])
+        assert "Mencari dokumen regulasi" in offline_activity_text
+        assert "cari_dokumen_pengetahuan" not in offline_activity_text
 
         # Reset Sesi Alpha tidak menghapus riwayat Sesi Beta
         res_a_reset = client_a.predict(web_app.MODE_ONLINE, "extended", api_name="/reset")

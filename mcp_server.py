@@ -479,8 +479,18 @@ def optimasi_paket_wisata(
         Literal["min", "max"],
         Field(default="min", description="Basis biaya solver: 'min' (harga_min) atau 'max' (harga_max)."),
     ] = "min",
+    prioritas: Annotated[
+        Literal["kualitas", "hemat"],
+        Field(
+            default="kualitas",
+            description=(
+                "'kualitas' (bawaan): pilih paket berating terbaik yang masih muat dalam anggaran. "
+                "'hemat': pilih paket termurah yang memenuhi syarat."
+            ),
+        ),
+    ] = "kualitas",
 ) -> dict[str, Any]:
-    """Susun kombinasi paket wisata termurah (4 kategori) sesuai anggaran dan UMKM via CSP M2."""
+    """Susun paket wisata 4 kategori sesuai anggaran dan UMKM via solver batasan (rating terbaik atau termurah)."""
     if anggaran_rupiah < 0:
         raise ToolError(
             "anggaran_rupiah tidak boleh negatif; masukkan bilangan bulat >= 0 dalam Rupiah, "
@@ -510,14 +520,22 @@ def optimasi_paket_wisata(
         for var_name, cat_sql in category_filters.items():
             items: list[ItemWisata] = []
             seen_ids: set[str] = set()
-            for umkm_flag in (1, 0):
+            order_clauses = [
+                f"{price_col} ASC, (rating IS NULL) ASC, COALESCE(rating, 0.0) DESC, record_id ASC"
+            ]
+            if prioritas == "kualitas":
+                # tambah kandidat berating tertinggi agar solver bisa memanfaatkan anggaran
+                order_clauses.append(
+                    f"(rating IS NULL) ASC, COALESCE(rating, 0.0) DESC, {price_col} ASC, record_id ASC"
+                )
+            for umkm_flag, order_sql in ((u, o) for u in (1, 0) for o in order_clauses):
                 rows = conn.execute(
                     f"""
                     SELECT * FROM places
                     WHERE {cat_sql}
                       AND {price_col} IS NOT NULL
                       AND is_umkm = ?{kab_sql}
-                    ORDER BY {price_col} ASC, (rating IS NULL) ASC, COALESCE(rating, 0.0) DESC, record_id ASC
+                    ORDER BY {order_sql}
                     LIMIT 15
                     """,
                     [umkm_flag, *kab_params],
@@ -537,6 +555,7 @@ def optimasi_paket_wisata(
                             harga=float(cost_val),
                             lokasi=row["kabupaten"] or "Danau Toba",
                             is_umkm=bool(row["is_umkm"]),
+                            skor=float(row["rating"]) if row["rating"] is not None else 0.0,
                         )
                     )
             domain_data[var_name] = items
@@ -561,6 +580,7 @@ def optimasi_paket_wisata(
             domain_data=domain_data,
             budget=float(anggaran_rupiah),
             require_umkm=wajib_umkm,
+            objective="max_quality" if prioritas == "kualitas" else "min_cost",
         )
         min_possible = solver._minimum_completion_cost(domain_data, wajib_umkm)
         solusi = solver.solve()
@@ -608,6 +628,7 @@ def optimasi_paket_wisata(
                 "harga_max": src_row["harga_max"],
                 "is_gratis": src_row["is_gratis"],
                 "is_umkm_indikasi": bool(src_row["is_umkm"]),
+                "rating": src_row["rating"],
                 "umkm_basis": src_row["umkm_basis"],
                 "source_sheet": src_row["source_sheet"],
             }
@@ -618,6 +639,7 @@ def optimasi_paket_wisata(
             "anggaran_rupiah": anggaran_rupiah,
             "wajib_umkm": wajib_umkm,
             "basis_harga": "estimasi_harga_min" if basis_harga == "min" else "batas_atas_harga_max",
+            "prioritas": prioritas,
             "total_biaya_estimasi": total_dipakai,
             "total_batas_atas_maks": total_maks,
             "sisa_anggaran": anggaran_rupiah - total_dipakai,
@@ -673,7 +695,21 @@ def hitung_rute_optimal(
     ] = "auto",
 ) -> dict[str, Any]:
     """Hitung rute terpendek multi-destinasi di kawasan Toba menggunakan A* atau UCS (Milestone 1 & 5)."""
-    if batas_jarak_km < 1.0:
+    if not isinstance(algoritma, str) or algoritma not in ("astar", "ucs"):
+        raise ToolError("algoritma harus bernilai 'astar' atau 'ucs'.")
+    if not isinstance(mode_graf, str) or mode_graf not in (
+        "auto",
+        "extended",
+        "m1_baseline",
+    ):
+        raise ToolError("mode_graf harus bernilai 'auto', 'extended', atau 'm1_baseline'.")
+    try:
+        max_distance_km = float(batas_jarak_km)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ToolError("batas_jarak_km harus berupa angka yang finite.") from exc
+    if not math.isfinite(max_distance_km):
+        raise ToolError("batas_jarak_km harus berupa angka yang finite.")
+    if max_distance_km < 1.0:
         raise ToolError("batas_jarak_km minimal bernilai 1.0 kilometer.")
     if not daftar_tujuan or len(daftar_tujuan) > 5:
         raise ToolError("daftar_tujuan wajib memuat 1 sampai 5 simpul destinasi tujuan.")
@@ -702,9 +738,9 @@ def hitung_rute_optimal(
 
     search_fn = a_star_search if algoritma == "astar" else uniform_cost_search
     t0 = time.perf_counter()
-    result = search_fn(graph, start_node, targets, float(batas_jarak_km))
+    result = search_fn(graph, start_node, targets, max_distance_km)
     compute_ms = round((time.perf_counter() - t0) * 1000.0, 4)
-    comparison = compare_route_algorithms(graph, start_node, targets, float(batas_jarak_km))
+    comparison = compare_route_algorithms(graph, start_node, targets, max_distance_km)
 
     source_note = (
         "Perhitungan rute menggunakan algoritma A*/UCS internal (Milestone 1) pada graf diperluas "
@@ -721,12 +757,12 @@ def hitung_rute_optimal(
             "algoritma": algoritma,
             "titik_awal": start_node,
             "daftar_tujuan": targets,
-            "batas_jarak_km": batas_jarak_km,
+            "batas_jarak_km": max_distance_km,
             "waktu_komputasi_ms": compute_ms,
             "perbandingan_algoritma": comparison,
             "pesan": (
                 f"Tidak ditemukan rute mengunjungi {', '.join(targets)} dari {start_node} "
-                f"dalam batas jarak {batas_jarak_km:.1f} km pada graf {selected_mode}."
+                f"dalam batas jarak {max_distance_km:.1f} km pada graf {selected_mode}."
             ),
             "catatan_sumber": source_note,
         }
@@ -761,8 +797,8 @@ def hitung_rute_optimal(
         "segmen": segments,
         "ringkasan_sumber_jarak": distance_summary,
         "total_jarak_km": total_km,
-        "batas_jarak_km": batas_jarak_km,
-        "sisa_batas_km": round(float(batas_jarak_km) - total_km, 2),
+        "batas_jarak_km": max_distance_km,
+        "sisa_batas_km": round(max_distance_km - total_km, 2),
         "node_terekspansi": result.expanded,
         "waktu_komputasi_ms": compute_ms,
         "skala_heuristik_rho": round(graph.min_edge_to_haversine_ratio(), 4),
