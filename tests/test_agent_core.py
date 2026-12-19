@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_core import AgentRunOptions, TobaReActAgent
+from agent_core import AgentRunOptions, TobaReActAgent, _extract_model_turn
 from mcp_server import mcp
 from src.build_operational_db import build_operational_db
 from src.mcp_client import TobaMCPClient
@@ -74,6 +74,38 @@ def _fake_text_response(
             total_token_count=prompt_tokens + output_tokens,
         ),
     )
+
+
+def test_extract_model_turn_concatenates_text_parts_without_synthetic_newlines() -> None:
+    def _response(*parts: Any) -> Any:
+        return SimpleNamespace(
+            candidates=[
+                SimpleNamespace(
+                    content=SimpleNamespace(parts=list(parts)),
+                )
+            ],
+            text=None,
+        )
+
+    def _part(text: str, *, thought: bool = False) -> Any:
+        return SimpleNamespace(function_call=None, text=text, thought=thought)
+
+    amount_response = _response(
+        _part("Berikut paket wisata dengan anggaran Rp35"),
+        _part("0.000 dengan komponen UMKM:"),
+    )
+    assert _extract_model_turn(amount_response)[2] == (
+        "Berikut paket wisata dengan anggaran Rp350.000 dengan komponen UMKM:"
+    )
+
+    place_response = _response(_part("Nauli Inn, T"), _part("oba"))
+    assert _extract_model_turn(place_response)[2] == "Nauli Inn, Toba"
+
+    source_newline_response = _response(_part("Baris pertama\nBaris kedua"))
+    assert _extract_model_turn(source_newline_response)[2] == "Baris pertama\nBaris kedua"
+
+    thought_response = _response(_part("Teks jawaban"), _part("Teks internal", thought=True))
+    assert _extract_model_turn(thought_response)[2] == "Teks jawaban"
 
 
 @pytest.fixture()

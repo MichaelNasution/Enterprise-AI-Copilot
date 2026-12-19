@@ -437,7 +437,7 @@ def _extract_model_turn(resp: Any) -> tuple[list[Any], list[Any], str, Any | Non
         if direct_text:
             text_chunks.append(str(direct_text))
 
-    return raw_parts, function_calls, "\n".join(text_chunks).strip(), model_content
+    return raw_parts, function_calls, "".join(text_chunks).strip(), model_content
 
 
 def _extract_usage_counts(resp: Any) -> dict[str, int]:
