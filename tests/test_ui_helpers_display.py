@@ -9,9 +9,11 @@ from src.ui_helpers import (
     build_activity_message,
     build_follow_up_suggestions,
     clean_inline_latex,
+    default_tool_states,
     format_answer_for_display,
     format_streaming_answer,
     humanize_jargon,
+    render_mcp_status_html,
 )
 
 
@@ -73,6 +75,28 @@ def test_activity_uses_human_route_label_duration_and_hides_tool_name() -> None:
     assert activity is not None
     assert "Menghitung rute Parapat ke Bukit Holbung · selesai · 0,2 dtk" in activity["content"]
     assert "hitung_rute_optimal" not in activity["content"]
+
+
+def test_mcp_status_count_matches_registered_agent_tool_list() -> None:
+    tool_states = default_tool_states()
+    system_health = {
+        "gemini": {"status": "configured", "model": "offline"},
+        "rag": {"status": "ready", "chunk_count": 1},
+        "mcp": {
+            "status": "ready",
+            "tools": [
+                "cek_detail_lokasi",
+                "cari_katalog_wisata",
+                "optimasi_paket_wisata",
+                "hitung_rute_optimal",
+            ],
+        },
+    }
+
+    rendered = render_mcp_status_html(tool_states, system_health, "Full Agent (Online)")
+
+    assert f"{len(tool_states)} alat" in rendered
+    assert len(tool_states) == 5
 
 
 def test_follow_up_suggestions_are_rule_based_by_last_action_type() -> None:

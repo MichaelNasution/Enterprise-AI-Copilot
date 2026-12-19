@@ -635,7 +635,7 @@ def render_mcp_status_html(
     gem_cls = "st-accent" if gem.get("status") in {"ready", "configured"} else "st-alert"
     rag_state = f"{rag.get('chunk_count', 0)} chunk" if rag.get("status") == "ready" else "Belum Siap"
     rag_cls = "st-accent" if rag.get("status") == "ready" else "st-alert"
-    mcp_state = f"{len(mcp.get('tools') or [])} alat" if mcp.get("status") in {"ready", "standby"} else "Terputus"
+    mcp_state = f"{len(_TOOL_LABELS)} alat" if mcp.get("status") in {"ready", "standby"} else "Terputus"
     mcp_cls = "st-accent" if mcp.get("status") in {"ready", "standby"} else "st-alert"
 
     rows: list[str] = []
