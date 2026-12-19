@@ -146,11 +146,11 @@ _TOOL_LABELS: dict[str, tuple[str, str]] = {
 }
 
 _FRIENDLY_ACTIVITY_LABELS: dict[str, str] = {
-    "cari_dokumen_pengetahuan": "Menelusuri dokumen regulasi dan informasi wisata",
-    "cek_detail_lokasi": "Memeriksa detail lokasi wisata",
+    "cari_dokumen_pengetahuan": "Mencari dokumen regulasi",
+    "cek_detail_lokasi": "Memeriksa detail lokasi",
     "cari_katalog_wisata": "Mencari daftar destinasi dan UMKM",
-    "optimasi_paket_wisata": "Menyusun paket wisata sesuai anggaran",
-    "hitung_rute_optimal": "Menghitung rute perjalanan optimal",
+    "optimasi_paket_wisata": "Menyusun paket wisata",
+    "hitung_rute_optimal": "Menghitung rute terpendek",
 }
 
 
@@ -183,9 +183,52 @@ def sanitize_ui_error(message: str, extra_secrets: tuple[str, ...] = ()) -> str:
     return cleaned.strip()
 
 
-def friendly_tool_label(tool_name: str) -> str:
+def friendly_tool_label(tool_name: str, action_input: dict[str, Any] | None = None) -> str:
     """Kembalikan label bahasa alami yang mudah dipahami wisatawan untuk nama alat agen."""
-    return _FRIENDLY_ACTIVITY_LABELS.get(str(tool_name or ""), f"Menjalankan {tool_name or 'alat'}")
+    name = str(tool_name or "")
+    if name == "hitung_rute_optimal":
+        args = action_input or {}
+        origin = str(args.get("titik_awal") or "").replace("_", " ").strip()
+        destinations = args.get("daftar_tujuan") or []
+        if isinstance(destinations, str):
+            destinations = [destinations]
+        destination = str(destinations[-1] if destinations else "").replace("_", " ").strip()
+        if origin and destination:
+            return f"Menghitung rute {origin} ke {destination}"
+    return _FRIENDLY_ACTIVITY_LABELS.get(name, "Menjalankan alat bantu")
+
+
+def build_follow_up_suggestions(steps: list[Any] | None) -> list[str]:
+    """Bangun saran lanjutan lokal setelah langkah rute atau paket wisata."""
+    valid_steps = list(steps or [])
+    route_steps = [step for step in valid_steps if getattr(step, "action", "") == "hitung_rute_optimal"]
+    if route_steps:
+        args = getattr(route_steps[-1], "action_input", {}) or {}
+        destinations = args.get("daftar_tujuan") or []
+        if isinstance(destinations, str):
+            destinations = [destinations]
+        destination = str(destinations[-1] if destinations else "").replace("_", " ").strip()
+        suggestions = (
+            [
+                f"Susun paket wisata di sekitar {destination}",
+                f"Hitung rute dari {destination} ke destinasi lain",
+            ]
+            if destination
+            else [
+                "Susun paket wisata di sekitar destinasi ini",
+                "Hitung rute ke destinasi lain",
+            ]
+        )
+    elif any(getattr(step, "action", "") == "optimasi_paket_wisata" for step in valid_steps):
+        suggestions = [
+            "Tampilkan paket paling hemat",
+            "Prioritaskan kualitas",
+            "Rute antar destinasi dalam paket",
+        ]
+    else:
+        return []
+
+    return [suggestion[:60] for suggestion in suggestions]
 
 
 def format_streaming_answer(partial: str, citations: list[EvidenceRecord] | None = None) -> str:
@@ -329,13 +372,17 @@ def build_activity_message(
         dur = float(getattr(step, "duration_ms", 0.0) or 0.0)
         total_ms += dur
         is_err = bool(getattr(step, "is_error", False))
-        friendly = friendly_tool_label(action)
+        friendly = friendly_tool_label(action, getattr(step, "action_input", None))
         status_note = "gagal" if is_err else "selesai"
-        lines.append(f"- {friendly} (`{action}` · {status_note}, {dur:.0f} ms)")
+        duration_text = f"{dur / 1000.0:.1f}".replace(".", ",")
+        lines.append(f"- {friendly} · {status_note} · {duration_text} dtk")
 
     if is_pending and status_text:
+        pending_label = sanitize_ui_error(status_text).rstrip(".… ")
         if not lines:
-            lines.append("- Menunggu respons model dan alat…")
+            lines.append(f"- {pending_label or 'Memproses pertanyaan'} · berjalan")
+        elif pending_label and not any(pending_label in line for line in lines):
+            lines.append(f"- {pending_label} · berjalan")
         title = sanitize_ui_error(status_text)
     elif valid_steps:
         title = f"Aktivitas asisten ({len(valid_steps)} langkah)"

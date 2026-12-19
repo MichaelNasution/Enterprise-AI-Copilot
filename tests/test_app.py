@@ -253,7 +253,7 @@ def test_ui_helpers_chat_first_formatting_and_activity():
     assert act["metadata"]["status"] == "done"
     assert act["metadata"]["title"] == "Aktivitas asisten (1 langkah)"
     assert act["metadata"]["duration"] == 0.24
-    assert "Menghitung rute perjalanan optimal" in act["content"]
+    assert "Menghitung rute terpendek" in act["content"]
 
     assert build_activity_message([steps[1]], is_pending=False) is None
 
@@ -286,6 +286,28 @@ def test_ui_helpers_chat_first_formatting_and_activity():
     assert interactive.count("href='#toba-cite-1'") == 1
     assert "href='#toba-open-map'" in interactive
     assert "https://www.google.com/maps/dir/" in interactive
+
+
+def test_empty_state_has_four_fill_only_starter_questions():
+    cards = web_app.QUICK_SCENARIOS
+    assert len(cards) == 4
+    assert [card["display_text"].splitlines()[0] for card in cards] == [
+        "Rute",
+        "Paket UMKM",
+        "Regulasi",
+        "Kuliner dan penginapan",
+    ]
+    assert all(card["text"] for card in cards)
+    assert "Horas! Mau menjelajah Danau Toba ke mana hari ini?" in web_app.EMPTY_STATE_PLACEHOLDER
+    assert "Pilih salah satu contoh di bawah" in web_app.EMPTY_STATE_PLACEHOLDER
+
+
+def test_follow_up_html_renders_accessible_fill_buttons_only():
+    rendered = web_app._render_follow_up_html(["Susun paket wisata di sekitar Parapat"])
+    assert "<button type='button' class='toba-follow-up-btn'" in rendered
+    assert "aria-label='Isi pertanyaan: Susun paket wisata di sekitar Parapat'" in rendered
+    assert "Susun paket wisata di sekitar Parapat</button>" in rendered
+    assert web_app._render_follow_up_html([]) == ""
 
 
 def test_ui_helpers_sanitize_xss_paths_secrets_and_observability():
@@ -961,6 +983,11 @@ def test_gradio_server_http_200_and_multi_session_isolation():
         assert routing_client.call_count == calls_before_offline
         assert stub_retriever.calls
         assert "perpres_81_2014_c01" in str(res_a_off[10])  # citations_html
+        offline_activities = [msg for msg in res_a_off[0] if msg.get("metadata")]
+        assert len(offline_activities) == 1
+        offline_activity_text = _extract_chat_text(offline_activities[0]["content"])
+        assert "Mencari dokumen regulasi" in offline_activity_text
+        assert "cari_dokumen_pengetahuan" not in offline_activity_text
 
         # Reset Sesi Alpha tidak menghapus riwayat Sesi Beta
         res_a_reset = client_a.predict(web_app.MODE_ONLINE, "extended", api_name="/reset")

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from src.citation_guard import EvidenceRecord
 from src.ui_helpers import (
     build_activity_message,
+    build_follow_up_suggestions,
     clean_inline_latex,
     format_answer_for_display,
     format_streaming_answer,
@@ -57,6 +60,41 @@ def test_pending_activity_does_not_duplicate_title() -> None:
     msg = build_activity_message([], is_pending=True, status_text="Langkah 1: model menalar")
     assert msg is not None
     assert msg["content"].strip("- ").strip() != msg["metadata"]["title"]
+
+
+def test_activity_uses_human_route_label_duration_and_hides_tool_name() -> None:
+    step = SimpleNamespace(
+        action="hitung_rute_optimal",
+        action_input={"titik_awal": "Parapat", "daftar_tujuan": ["Bukit_Holbung"]},
+        duration_ms=240.0,
+        is_error=False,
+    )
+    activity = build_activity_message([step])
+    assert activity is not None
+    assert "Menghitung rute Parapat ke Bukit Holbung · selesai · 0,2 dtk" in activity["content"]
+    assert "hitung_rute_optimal" not in activity["content"]
+
+
+def test_follow_up_suggestions_are_rule_based_by_last_action_type() -> None:
+    route_step = SimpleNamespace(
+        action="hitung_rute_optimal",
+        action_input={"titik_awal": "Parapat", "daftar_tujuan": ["Bukit_Holbung"]},
+    )
+    package_step = SimpleNamespace(action="optimasi_paket_wisata", action_input={})
+    regulation_step = SimpleNamespace(action="cari_dokumen_pengetahuan", action_input={})
+
+    route_suggestions = build_follow_up_suggestions([route_step])
+    assert route_suggestions == [
+        "Susun paket wisata di sekitar Bukit Holbung",
+        "Hitung rute dari Bukit Holbung ke destinasi lain",
+    ]
+    assert build_follow_up_suggestions([package_step]) == [
+        "Tampilkan paket paling hemat",
+        "Prioritaskan kualitas",
+        "Rute antar destinasi dalam paket",
+    ]
+    assert build_follow_up_suggestions([regulation_step]) == []
+    assert all(len(suggestion) <= 60 for suggestion in route_suggestions)
 
 
 def test_plus_minus_distance_becomes_sekitar():

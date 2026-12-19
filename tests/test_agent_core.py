@@ -256,6 +256,32 @@ def test_prior_verified_amounts_are_explicit_per_run_and_system_prompt_requires_
     assert "WAJIB panggil alat terkait lagi" in agent_core.SYSTEM_PROMPT
 
 
+def test_greeting_instruction_is_only_added_for_empty_conversation_history(
+    isolated_operational_db: Path,
+) -> None:
+    first_client = FakeGenAIClient([_fake_text_response("Jawaban singkat.")])
+    first_agent = TobaReActAgent(
+        genai_client=first_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    first_agent.run("Apa kabar?", history=[])
+    first_system_instruction = first_client.calls[0]["config"].system_instruction
+
+    later_client = FakeGenAIClient([_fake_text_response("Jawaban singkat.")])
+    later_agent = TobaReActAgent(
+        genai_client=later_client,
+        mcp_client=TobaMCPClient(in_memory_server=mcp),
+    )
+    later_agent.run(
+        "Ada rute lain?",
+        history=[("user", "Apa kabar?"), ("assistant", "Horas! Saya baik.")],
+    )
+    later_system_instruction = later_client.calls[0]["config"].system_instruction
+
+    assert "PETUNJUK SAPAAN GILIRAN PERTAMA" in first_system_instruction
+    assert "PETUNJUK SAPAAN GILIRAN PERTAMA" not in later_system_instruction
+
+
 def test_agent_hybrid_rag_plus_mcp_multistep(isolated_operational_db: Path) -> None:
     """Memastikan skenario hibrida S04 memanggil RAG dan MCP berurutan dengan peran SDK utuh."""
     fake_client = FakeGenAIClient(
