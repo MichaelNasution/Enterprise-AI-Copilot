@@ -280,6 +280,8 @@ def test_greeting_instruction_is_only_added_for_empty_conversation_history(
 
     assert "PETUNJUK SAPAAN GILIRAN PERTAMA" in first_system_instruction
     assert "PETUNJUK SAPAAN GILIRAN PERTAMA" not in later_system_instruction
+    assert "menyatu dalam paragraf yang sama dengan kalimat pembuka" in first_system_instruction
+    assert "Jangan jadikan sapaan sebagai paragraf tersendiri" in first_system_instruction
 
 
 def test_agent_hybrid_rag_plus_mcp_multistep(isolated_operational_db: Path) -> None:

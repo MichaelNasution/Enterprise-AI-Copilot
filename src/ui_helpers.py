@@ -204,21 +204,21 @@ def build_follow_up_suggestions(steps: list[Any] | None) -> list[str]:
     route_steps = [step for step in valid_steps if getattr(step, "action", "") == "hitung_rute_optimal"]
     if route_steps:
         args = getattr(route_steps[-1], "action_input", {}) or {}
-        destinations = args.get("daftar_tujuan") or []
+        origin = str(args.get("titik_awal") or "").replace("_", " ").strip()
+        raw_destinations = args.get("daftar_tujuan") or []
+        destinations = raw_destinations
         if isinstance(destinations, str):
             destinations = [destinations]
+        elif not isinstance(destinations, (list, tuple)):
+            destinations = []
         destination = str(destinations[-1] if destinations else "").replace("_", " ").strip()
-        suggestions = (
-            [
-                f"Susun paket wisata di sekitar {destination}",
-                f"Hitung rute dari {destination} ke destinasi lain",
-            ]
+        suggestions = [
+            f"Susun paket wisata di sekitar {destination}"
             if destination
-            else [
-                "Susun paket wisata di sekitar destinasi ini",
-                "Hitung rute ke destinasi lain",
-            ]
-        )
+            else "Susun paket wisata di sekitar destinasi ini"
+        ]
+        if origin and destination:
+            suggestions.append(f"Hitung rute pulang dari {destination} ke {origin}")
     elif any(getattr(step, "action", "") == "optimasi_paket_wisata" for step in valid_steps):
         suggestions = [
             "Tampilkan paket paling hemat",
@@ -228,7 +228,7 @@ def build_follow_up_suggestions(steps: list[Any] | None) -> list[str]:
     else:
         return []
 
-    return [suggestion[:60] for suggestion in suggestions]
+    return [suggestion for suggestion in suggestions if len(suggestion) <= 60]
 
 
 def format_streaming_answer(partial: str, citations: list[EvidenceRecord] | None = None) -> str:

@@ -78,7 +78,10 @@ def test_activity_uses_human_route_label_duration_and_hides_tool_name() -> None:
 def test_follow_up_suggestions_are_rule_based_by_last_action_type() -> None:
     route_step = SimpleNamespace(
         action="hitung_rute_optimal",
-        action_input={"titik_awal": "Parapat", "daftar_tujuan": ["Bukit_Holbung"]},
+        action_input={
+            "titik_awal": "Parapat",
+            "daftar_tujuan": ["Tomok", "Bukit_Holbung"],
+        },
     )
     package_step = SimpleNamespace(action="optimasi_paket_wisata", action_input={})
     regulation_step = SimpleNamespace(action="cari_dokumen_pengetahuan", action_input={})
@@ -86,7 +89,7 @@ def test_follow_up_suggestions_are_rule_based_by_last_action_type() -> None:
     route_suggestions = build_follow_up_suggestions([route_step])
     assert route_suggestions == [
         "Susun paket wisata di sekitar Bukit Holbung",
-        "Hitung rute dari Bukit Holbung ke destinasi lain",
+        "Hitung rute pulang dari Bukit Holbung ke Parapat",
     ]
     assert build_follow_up_suggestions([package_step]) == [
         "Tampilkan paket paling hemat",
@@ -95,6 +98,32 @@ def test_follow_up_suggestions_are_rule_based_by_last_action_type() -> None:
     ]
     assert build_follow_up_suggestions([regulation_step]) == []
     assert all(len(suggestion) <= 60 for suggestion in route_suggestions)
+
+
+def test_route_follow_up_omits_incomplete_or_overlong_return_chip() -> None:
+    missing_origin = SimpleNamespace(
+        action="hitung_rute_optimal",
+        action_input={"daftar_tujuan": ["Bukit_Holbung"]},
+    )
+    missing_destination = SimpleNamespace(
+        action="hitung_rute_optimal",
+        action_input={"titik_awal": "Parapat", "daftar_tujuan": []},
+    )
+    overlong_destination = SimpleNamespace(
+        action="hitung_rute_optimal",
+        action_input={
+            "titik_awal": "Parapat",
+            "daftar_tujuan": ["Destinasi " + ("SangatPanjang" * 5)],
+        },
+    )
+
+    assert build_follow_up_suggestions([missing_origin]) == [
+        "Susun paket wisata di sekitar Bukit Holbung"
+    ]
+    assert build_follow_up_suggestions([missing_destination]) == [
+        "Susun paket wisata di sekitar destinasi ini"
+    ]
+    assert build_follow_up_suggestions([overlong_destination]) == []
 
 
 def test_plus_minus_distance_becomes_sekitar():

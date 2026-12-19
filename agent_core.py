@@ -131,7 +131,7 @@ KEAMANAN:
 
 FIRST_TURN_GREETING_INSTRUCTION = """
 
-PETUNJUK SAPAAN GILIRAN PERTAMA: Ini balasan pertama dalam percakapan. Untuk jawaban normal, buka dengan satu kalimat singkat "Horas!" sebelum isi jawaban dan jangan mengulangnya. Kalimat sapaan harus biasa, tanpa angka dan tanpa sitasi. Jangan mengubah, memotong, menghapus, atau memindahkan sitasi maupun angka jawaban demi sapaan. Jangan beri sapaan pada penolakan, galat, atau pemberitahuan sistem."""
+PETUNJUK SAPAAN GILIRAN PERTAMA: Ini balasan pertama dalam percakapan. Untuk jawaban normal, awali paragraf pertama dengan "Horas!" yang menyatu dalam paragraf yang sama dengan kalimat pembuka, misalnya "Horas! Berikut rute tercepat dari Parapat ke Bukit Holbung." Jangan jadikan sapaan sebagai paragraf tersendiri dan jangan mengulangnya. Kalimat sapaan harus biasa, tanpa angka dan tanpa sitasi. Jangan mengubah, memotong, menghapus, atau memindahkan sitasi maupun angka jawaban demi sapaan. Jangan beri sapaan pada penolakan, galat, atau pemberitahuan sistem."""
 
 
 def _strip_schema_unsupported_keys(node: Any) -> Any:
